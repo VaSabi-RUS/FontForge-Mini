@@ -1,0 +1,1460 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FontForge Mini — Конструктор шрифтов</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Pyodide CDN -->
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            surface: {
+              950: '#0a0c10',
+              900: '#11141c',
+              850: '#171b26',
+              800: '#1e2330',
+              700: '#2a3142',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #0a0c10;
+      color: #e5e7eb;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Кастомный скроллбар для логов */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #11141c; }
+    ::-webkit-scrollbar-thumb { background: #2a3142; border-radius: 9999px; }
+    /* Аккуратный ползунок */
+    input[type="range"] {
+      accent-color: #10b981;
+    }
+    /* Плавное появление уведомлений */
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-slide {
+      animation: fadeSlide 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen pb-16">
+
+  <!-- Шапка с индикатором статуса Pyodide -->
+  <header class="sticky top-0 z-30 bg-surface-950/90 backdrop-blur-md border-b border-surface-800">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-bold text-lg shrink-0">
+          F
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-bold text-white leading-tight truncate">FontForge Mini</h1>
+          <p class="text-xs text-gray-400 truncate">Конструктор шрифтов в браузере</p>
+        </div>
+      </div>
+
+      <!-- Статус движка Pyodide -->
+      <div id="engine-status" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-xs font-medium shrink-0">
+        <span id="engine-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="engine-text" class="text-gray-300">Загрузка движка...</span>
+        <button id="engine-retry" onclick="initPyodideEngine()" class="hidden ml-1 px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 transition">
+          Повтор
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Контейнер для уведомлений (вместо alert) -->
+  <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Основной контент -->
+  <main class="max-w-3xl mx-auto px-4 pt-5 space-y-6">
+
+    <!-- СЕКЦИЯ 1: Библиотека шрифтов -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-white">1. Библиотека шрифтов</h2>
+          <p class="text-xs text-gray-400 mt-0.5">Загрузите один или несколько файлов .ttf / .otf</p>
+        </div>
+        <span id="font-count-badge" class="text-xs px-2.5 py-1 rounded-full bg-surface-800 text-gray-300 border border-surface-700">
+          0 файлов
+        </span>
+      </div>
+
+      <!-- Зона загрузки (Drag & Drop + Кнопка для мобильных) -->
+      <div id="drop-zone" class="relative border-2 border-dashed border-surface-700 hover:border-emerald-500/60 bg-surface-950/60 rounded-2xl p-6 text-center transition cursor-pointer">
+        <input id="file-input" type="file" accept=".ttf,.otf" multiple class="hidden" />
+        <div class="flex flex-col items-center gap-2">
+          <svg class="w-9 h-9 text-emerald-400/80" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+          </svg>
+          <p class="text-sm font-medium text-gray-200">Нажмите, чтобы выбрать шрифты</p>
+          <p class="text-xs text-gray-500">или перетащите файлы .TTF / .OTF сюда</p>
+        </div>
+      </div>
+
+      <!-- Список загруженных шрифтов -->
+      <div id="fonts-list" class="space-y-3"></div>
+    </section>
+
+    <!-- СЕКЦИЯ 2: Слои и перенос блоков -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-white">2. Слои и перенос блоков</h2>
+          <p class="text-xs text-gray-400 mt-0.5">Соберите шрифт из разных источников</p>
+        </div>
+        <button id="btn-autopick" onclick="autoPickFonts()" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition flex items-center gap-1.5">
+          <span>✨</span> Автоподбор
+        </button>
+      </div>
+
+      <!-- Базовый шрифт -->
+      <div class="bg-surface-850 border border-surface-700/70 rounded-xl p-3.5 space-y-2">
+        <label for="base-font-select" class="block text-xs font-semibold uppercase tracking-wider text-emerald-400">
+          Базовый шрифт (основа)
+        </label>
+        <select id="base-font-select" onchange="onBaseFontChange()" class="w-full bg-surface-950 border border-surface-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+          <option value="">— Сначала загрузите шрифты —</option>
+        </select>
+        <p class="text-[11px] text-gray-400">
+          От базового шрифта берутся все непереопределённые символы и название по умолчанию. Если выбраны растровые эмодзи (CBDT/CBLC), движок автоматически сохранит их структуру.
+        </p>
+      </div>
+
+      <!-- Сетка доноров по блокам -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <!-- Эмодзи -->
+        <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-3 space-y-1.5">
+          <label for="donor-emoji" class="flex items-center justify-between text-xs font-medium text-gray-200">
+            <span>😀 Эмодзи (Emoji)</span>
+            <span class="text-[10px] text-gray-500">CBDT / GSUB</span>
+          </label>
+          <select id="donor-emoji" class="donor-select w-full bg-surface-900 border border-surface-700 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500"></select>
+        </div>
+
+        <!-- Кириллица -->
+        <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-3 space-y-1.5">
+          <label for="donor-cyrillic" class="flex items-center justify-between text-xs font-medium text-gray-200">
+            <span>АЯ Кириллица</span>
+            <span class="text-[10px] text-gray-500">U+0400–052F</span>
+          </label>
+          <select id="donor-cyrillic" class="donor-select w-full bg-surface-900 border border-surface-700 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500"></select>
+        </div>
+
+        <!-- Латиница + диакритика -->
+        <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-3 space-y-1.5">
+          <label for="donor-latin" class="flex items-center justify-between text-xs font-medium text-gray-200">
+            <span>AZ Латиница + диакритика</span>
+            <span class="text-[10px] text-gray-500">é è ê ç œ</span>
+          </label>
+          <select id="donor-latin" class="donor-select w-full bg-surface-900 border border-surface-700 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500"></select>
+        </div>
+
+        <!-- Цифры -->
+        <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-3 space-y-1.5">
+          <label for="donor-digits" class="flex items-center justify-between text-xs font-medium text-gray-200">
+            <span>09 Цифры</span>
+            <span class="text-[10px] text-gray-500">U+0030–0039</span>
+          </label>
+          <select id="donor-digits" class="donor-select w-full bg-surface-900 border border-surface-700 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500"></select>
+        </div>
+
+        <!-- Знаки препинания и символы -->
+        <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-3 space-y-1.5 sm:col-span-2">
+          <label for="donor-punct" class="flex items-center justify-between text-xs font-medium text-gray-200">
+            <span>!? Знаки препинания и символы</span>
+            <span class="text-[10px] text-gray-500">ASCII, типографика, валюты, стрелки</span>
+          </label>
+          <select id="donor-punct" class="donor-select w-full bg-surface-900 border border-surface-700 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500"></select>
+        </div>
+
+        <!-- Свой диапазон / символы -->
+        <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-3 space-y-2 sm:col-span-2">
+          <div class="flex items-center justify-between">
+            <label for="custom-range-input" class="text-xs font-medium text-gray-200">🎯 Свой диапазон / символы (необязательно)</label>
+            <span class="text-[10px] text-gray-500">напр. ₽€№ или 0370-03FF</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="custom-range-input" type="text" placeholder="₽€№, 0370-03FF" class="w-full bg-surface-900 border border-surface-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500" />
+            <select id="donor-custom" class="donor-select w-full bg-surface-900 border border-surface-700 rounded-xl px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-emerald-500"></select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- СЕКЦИЯ 3: Цвет шрифта (COLR / CPAL) -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div>
+        <h2 class="text-base font-semibold text-white">3. Цвет текста (COLR / CPAL)</h2>
+        <p class="text-xs text-gray-400 mt-0.5">Применяется только к векторному тексту, не затрагивая цветные эмодзи</p>
+      </div>
+
+      <!-- Переключатель режимов цвета -->
+      <div class="grid grid-cols-3 gap-1.5 bg-surface-950 p-1 rounded-xl border border-surface-800">
+        <button type="button" onclick="setColorMode('none')" id="color-tab-none" class="color-tab py-2 px-2 rounded-lg text-xs font-medium transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+          Без цвета
+        </button>
+        <button type="button" onclick="setColorMode('custom')" id="color-tab-custom" class="color-tab py-2 px-2 rounded-lg text-xs font-medium transition text-gray-400 hover:text-gray-200 border border-transparent">
+          Свой цвет
+        </button>
+        <button type="button" onclick="setColorMode('donor')" id="color-tab-donor" class="color-tab py-2 px-2 rounded-lg text-xs font-medium transition text-gray-400 hover:text-gray-200 border border-transparent">
+          Из шрифта
+        </button>
+      </div>
+
+      <!-- Панель: Свой цвет -->
+      <div id="color-panel-custom" class="hidden space-y-4">
+        <div class="flex items-center justify-between bg-surface-950/70 border border-surface-800 rounded-xl px-3.5 py-2.5">
+          <span class="text-xs font-medium text-gray-200">Разные цвета по блокам</span>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input id="per-block-color-toggle" type="checkbox" onchange="togglePerBlockColors()" class="sr-only peer" />
+            <div class="w-10 h-5 bg-surface-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+          </label>
+        </div>
+
+        <!-- Единый цвет -->
+        <div id="single-color-box" class="flex items-center gap-3">
+          <input id="color-main-picker" type="color" value="#34d399" oninput="syncColorHex('main', this.value)" class="w-12 h-11 rounded-xl bg-transparent border border-surface-700 cursor-pointer shrink-0" />
+          <input id="color-main-hex" type="text" value="#34d399" oninput="syncColorPicker('main', this.value)" class="w-full bg-surface-950 border border-surface-700 rounded-xl px-3 py-2.5 text-sm font-mono text-white uppercase focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <!-- Цвета по блокам -->
+        <div id="per-block-color-box" class="hidden grid grid-cols-2 gap-3">
+          <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-2.5 space-y-1.5">
+            <span class="text-[11px] text-gray-400 block">Кириллица</span>
+            <div class="flex items-center gap-2">
+              <input id="color-cyr-picker" type="color" value="#34d399" oninput="syncColorHex('cyr', this.value)" class="w-9 h-9 rounded-lg bg-transparent border border-surface-700 cursor-pointer shrink-0" />
+              <input id="color-cyr-hex" type="text" value="#34d399" oninput="syncColorPicker('cyr', this.value)" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1.5 text-xs font-mono text-white uppercase" />
+            </div>
+          </div>
+          <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-2.5 space-y-1.5">
+            <span class="text-[11px] text-gray-400 block">Латиница</span>
+            <div class="flex items-center gap-2">
+              <input id="color-lat-picker" type="color" value="#60a5fa" oninput="syncColorHex('lat', this.value)" class="w-9 h-9 rounded-lg bg-transparent border border-surface-700 cursor-pointer shrink-0" />
+              <input id="color-lat-hex" type="text" value="#60a5fa" oninput="syncColorPicker('lat', this.value)" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1.5 text-xs font-mono text-white uppercase" />
+            </div>
+          </div>
+          <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-2.5 space-y-1.5">
+            <span class="text-[11px] text-gray-400 block">Цифры</span>
+            <div class="flex items-center gap-2">
+              <input id="color-dig-picker" type="color" value="#fbbf24" oninput="syncColorHex('dig', this.value)" class="w-9 h-9 rounded-lg bg-transparent border border-surface-700 cursor-pointer shrink-0" />
+              <input id="color-dig-hex" type="text" value="#fbbf24" oninput="syncColorPicker('dig', this.value)" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1.5 text-xs font-mono text-white uppercase" />
+            </div>
+          </div>
+          <div class="bg-surface-950/60 border border-surface-800 rounded-xl p-2.5 space-y-1.5">
+            <span class="text-[11px] text-gray-400 block">Пунктуация</span>
+            <div class="flex items-center gap-2">
+              <input id="color-punc-picker" type="color" value="#f472b6" oninput="syncColorHex('punc', this.value)" class="w-9 h-9 rounded-lg bg-transparent border border-surface-700 cursor-pointer shrink-0" />
+              <input id="color-punc-hex" type="text" value="#f472b6" oninput="syncColorPicker('punc', this.value)" class="w-full bg-surface-900 border border-surface-700 rounded-lg px-2 py-1.5 text-xs font-mono text-white uppercase" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Индикатор читаемости на тёмном и светлом фоне -->
+        <div class="space-y-1.5">
+          <span class="text-[11px] text-gray-400">Проверка читаемости (тёмная / светлая тема):</span>
+          <div class="grid grid-cols-2 rounded-xl overflow-hidden border border-surface-700 text-center text-sm font-medium">
+            <div id="readability-dark" class="bg-[#0f1115] py-2.5 px-2" style="color: #34d399;">Привет • Hello 123</div>
+            <div id="readability-light" class="bg-[#f8fafc] py-2.5 px-2" style="color: #34d399;">Привет • Hello 123</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Панель: Перенести цвет из другого шрифта -->
+      <div id="color-panel-donor" class="hidden space-y-3">
+        <select id="color-donor-select" onchange="renderDonorSwatches()" class="w-full bg-surface-950 border border-surface-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+          <option value="">— Выберите шрифт с таблицей CPAL —</option>
+        </select>
+        <div id="donor-swatches" class="flex flex-wrap gap-2"></div>
+        <p id="donor-swatch-hint" class="text-xs text-gray-400">Выберите цвет из палитры шрифта-донора, чтобы применить его к тексту.</p>
+      </div>
+    </section>
+
+    <!-- СЕКЦИЯ 4: Настройки и сборка -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <h2 class="text-base font-semibold text-white">4. Настройки и сборка</h2>
+
+      <!-- Название итогового шрифта -->
+      <div class="space-y-1.5">
+        <label for="output-font-name" class="block text-xs font-medium text-gray-300">Название итогового шрифта</label>
+        <input id="output-font-name" type="text" placeholder="MyCustomFont" value="MyCustomFont" class="w-full bg-surface-950 border border-surface-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500" />
+      </div>
+
+      <!-- Раскрываемый блок: Тонкая подгонка -->
+      <details class="bg-surface-950/60 border border-surface-800 rounded-xl">
+        <summary class="px-3.5 py-3 text-xs font-medium text-gray-300 cursor-pointer select-none flex items-center justify-between">
+          <span>⚙️ Тонкая подгонка (масштаб, сдвиг, метрики)</span>
+          <span class="text-gray-500 text-[10px]">нажмите</span>
+        </summary>
+        <div class="px-3.5 pb-4 pt-1 space-y-4 border-t border-surface-800/80">
+          <!-- Масштаб -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="tune-scale" class="text-gray-300">Масштаб текстовых глифов</label>
+              <span id="tune-scale-val" class="font-mono text-emerald-400">1.00×</span>
+            </div>
+            <input id="tune-scale" type="range" min="0.50" max="2.00" step="0.05" value="1.00" oninput="document.getElementById('tune-scale-val').textContent = parseFloat(this.value).toFixed(2) + '×'" class="w-full" />
+          </div>
+
+          <!-- Вертикальный сдвиг Y -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="tune-yoffset" class="text-gray-300">Вертикальный сдвиг по оси Y (UPM)</label>
+              <span id="tune-yoffset-val" class="font-mono text-emerald-400">0</span>
+            </div>
+            <input id="tune-yoffset" type="range" min="-400" max="400" step="10" value="0" oninput="document.getElementById('tune-yoffset-val').textContent = this.value" class="w-full" />
+          </div>
+
+          <!-- Выравнивание метрик -->
+          <label class="flex items-center gap-2.5 cursor-pointer">
+            <input id="tune-align-metrics" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-500" />
+            <span class="text-xs text-gray-300">Выровнять межстрочные метрики по текстовому шрифту</span>
+          </label>
+        </div>
+      </details>
+
+      <!-- Кнопка сборки -->
+      <button id="btn-build" onclick="buildFont()" class="w-full py-3.5 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-surface-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/15 flex items-center justify-center gap-2">
+        <span id="btn-build-icon">⚡</span>
+        <span id="btn-build-text">Собрать шрифт (.TTF)</span>
+      </button>
+
+      <!-- Сворачиваемый лог сборки -->
+      <details id="log-details" class="bg-surface-950 border border-surface-800 rounded-xl">
+        <summary class="px-3.5 py-2.5 text-xs font-medium text-gray-400 cursor-pointer select-none flex items-center justify-between">
+          <span>📋 Лог сборки</span>
+          <span id="log-status" class="text-[10px] text-gray-500">Ожидание</span>
+        </summary>
+        <pre id="build-log" class="px-3.5 pb-3 pt-1 text-[11px] font-mono text-gray-400 max-h-52 overflow-y-auto whitespace-pre-wrap break-words border-t border-surface-800/80">Готов к работе.</pre>
+      </details>
+    </section>
+
+    <!-- СЕКЦИЯ 5: Результат и предпросмотр -->
+    <section id="result-section" class="hidden bg-surface-900 border border-emerald-500/40 rounded-2xl p-4 sm:p-5 space-y-4 animate-fade-slide">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-emerald-400">5. Готовый шрифт</h2>
+          <p id="result-meta" class="text-xs text-gray-400 mt-0.5">Готов к скачиванию</p>
+        </div>
+        <button id="btn-download" onclick="downloadResultFont()" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-surface-950 font-semibold text-xs transition flex items-center gap-1.5 shadow-md shadow-emerald-500/20">
+          <span>⬇</span> Скачать .ttf
+        </button>
+      </div>
+
+      <!-- Панель управления предпросмотром -->
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-950/70 border border-surface-800 rounded-xl p-3">
+        <div class="flex items-center gap-2 flex-1 min-w-[160px]">
+          <span class="text-xs text-gray-400 shrink-0">Размер:</span>
+          <input id="preview-size" type="range" min="14" max="56" value="24" oninput="updatePreviewStyle()" class="w-full" />
+          <span id="preview-size-val" class="text-xs font-mono text-gray-300 w-9 text-right">24px</span>
+        </div>
+        <div class="flex rounded-lg overflow-hidden border border-surface-700 text-xs">
+          <button type="button" id="preview-bg-dark" onclick="setPreviewBg('dark')" class="px-3 py-1.5 bg-surface-800 text-white font-medium">Тёмный</button>
+          <button type="button" id="preview-bg-light" onclick="setPreviewBg('light')" class="px-3 py-1.5 bg-surface-950 text-gray-400">Светлый</button>
+        </div>
+      </div>
+
+      <!-- Редактируемое поле предпросмотра -->
+      <textarea id="result-preview" rows="4" class="w-full rounded-xl p-4 bg-[#0f1115] text-white border border-surface-700 focus:outline-none focus:border-emerald-500 leading-relaxed resize-y" style="font-size: 24px;">Съешь ещё этих мягких французских булок!
+Français: é, è, ê, ç, œ — C'est magnifique!
+English: The quick brown fox jumps 0123456789
+Эмодзи: 😍🔥🎉🇷🇺🇫🇷🫶🏼✨</textarea>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+    // =========================================================================
+    const state = {
+      pyodide: null,
+      pyodideReady: false,
+      fonts: [], // { id, name, fileName, size, buffer: Uint8Array, info: {...}, previewFamily }
+      colorMode: 'none', // 'none' | 'custom' | 'donor'
+      selectedDonorColor: null,
+      resultBytes: null,
+      resultFileName: 'MyCustomFont.ttf',
+      resultPreviewFamily: null,
+    };
+
+    let fontIdCounter = 1;
+
+    // =========================================================================
+    // УТИЛИТЫ UI (УВЕДОМЛЕНИЯ, ЛОГИ, ФОРМАТИРОВАНИЕ)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-surface-800 border-surface-700 text-gray-100',
+        success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+        error: 'bg-rose-950/95 border-rose-500/40 text-rose-200',
+        warn: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium shadow-xl animate-fade-slide ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s';
+        setTimeout(() => el.remove(), 260);
+      }, 3600);
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + ' Б';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' МБ';
+    }
+
+    function appendLog(msg) {
+      const logEl = document.getElementById('build-log');
+      const time = new Date().toLocaleTimeString('ru-RU', { hour12: false });
+      logEl.textContent += `\n[${time}] ${msg}`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function clearLog() {
+      document.getElementById('build-log').textContent = 'Начало сборки...';
+    }
+
+    // =========================================================================
+    // ИНИЦИАЛИЗАЦИЯ PYODIDE + FONTTOOLS
+    // =========================================================================
+    async function initPyodideEngine() {
+      const dot = document.getElementById('engine-dot');
+      const text = document.getElementById('engine-text');
+      const retryBtn = document.getElementById('engine-retry');
+
+      retryBtn.classList.add('hidden');
+      dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+      text.textContent = 'Загрузка Pyodide...';
+
+      try {
+        if (!window.loadPyodide) {
+          throw new Error('Скрипт Pyodide не загрузился (проверьте интернет)');
+        }
+        state.pyodide = await loadPyodide({
+          indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/'
+        });
+
+        text.textContent = 'Установка fonttools...';
+        await state.pyodide.loadPackage('micropip');
+        const micropip = state.pyodide.pyimport('micropip');
+        await micropip.install('fonttools');
+
+        // Загружаем Python-модуль сборки в интерпретатор
+        await state.pyodide.runPythonAsync(PYTHON_MERGE_SCRIPT);
+
+        state.pyodideReady = true;
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        text.textContent = 'Движок готов';
+      } catch (err) {
+        console.error(err);
+        state.pyodideReady = false;
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        text.textContent = 'Ошибка движка';
+        retryBtn.classList.remove('hidden');
+        showToast('Не удалось загрузить Pyodide/fonttools: ' + err.message, 'error');
+      }
+    }
+
+    // Запускаем загрузку движка сразу при открытии страницы
+    window.addEventListener('DOMContentLoaded', () => {
+      initPyodideEngine();
+      setupDropZone();
+      refreshSelects();
+    });
+
+    // =========================================================================
+    // МГНОВЕННЫЙ ПАРСЕР SFNT-ТАБЛИЦ НА JAVASCRIPT
+    // =========================================================================
+    function parseSFNT(uint8Array) {
+      const view = new DataView(uint8Array.buffer, uint8Array.byteOffset, uint8Array.byteLength);
+      if (uint8Array.byteLength < 12) {
+        throw new Error('Файл слишком маленький для шрифта');
+      }
+
+      const sfntVersion = view.getUint32(0, false);
+      const numTables = view.getUint16(4, false);
+      const tables = {};
+
+      for (let i = 0; i < numTables; i++) {
+        const offset = 12 + i * 16;
+        if (offset + 16 > uint8Array.byteLength) break;
+        const tag = String.fromCharCode(
+          view.getUint8(offset),
+          view.getUint8(offset + 1),
+          view.getUint8(offset + 2),
+          view.getUint8(offset + 3)
+        );
+        const tableOffset = view.getUint32(offset + 8, false);
+        const tableLength = view.getUint32(offset + 12, false);
+        tables[tag] = { offset: tableOffset, length: tableLength };
+      }
+
+      const hasGlyf = Boolean(tables['glyf']);
+      const hasCFF = Boolean(tables['CFF '] || tables['CFF2']);
+      const hasCBDT = Boolean(tables['CBDT'] && tables['CBLC']);
+      const hasSbix = Boolean(tables['sbix']);
+      const hasSVG = Boolean(tables['SVG ']);
+      const hasCOLR = Boolean(tables['COLR'] && tables['CPAL']);
+
+      // Извлекаем палитру цветов из CPAL v0 (если есть)
+      const cpalColors = [];
+      if (tables['CPAL']) {
+        try {
+          const base = tables['CPAL'].offset;
+          const version = view.getUint16(base, false);
+          if (version === 0 || version === 1) {
+            const numColorRecords = view.getUint16(base + 6, false);
+            const colorRecordsOffset = view.getUint32(base + 8, false);
+            const limit = Math.min(numColorRecords, 32);
+            const seen = new Set();
+            for (let i = 0; i < limit; i++) {
+              const recPos = base + colorRecordsOffset + i * 4;
+              if (recPos + 4 > uint8Array.byteLength) break;
+              const b = view.getUint8(recPos);
+              const g = view.getUint8(recPos + 1);
+              const r = view.getUint8(recPos + 2);
+              const a = view.getUint8(recPos + 3);
+              if (a === 0) continue;
+              const hex = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+              if (!seen.has(hex)) {
+                seen.add(hex);
+                cpalColors.push(hex);
+              }
+            }
+          }
+        } catch (e) {
+          console.warn('CPAL parse warning:', e);
+        }
+      }
+
+      return {
+        sfntVersion,
+        hasGlyf,
+        hasCFF,
+        hasCBDT,
+        hasSbix,
+        hasSVG,
+        hasCOLR,
+        cpalColors,
+        tableNames: Object.keys(tables)
+      };
+    }
+
+    // =========================================================================
+    // ЗАГРУЗКА ФАЙЛОВ И БИБЛИОТЕКА ШРИФТОВ
+    // =========================================================================
+    function setupDropZone() {
+      const dropZone = document.getElementById('drop-zone');
+      const fileInput = document.getElementById('file-input');
+
+      dropZone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        handleFiles(e.target.files);
+        fileInput.value = '';
+      });
+
+      dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('border-emerald-400', 'bg-emerald-500/5');
+      });
+      dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('border-emerald-400', 'bg-emerald-500/5');
+      });
+      dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-emerald-400', 'bg-emerald-500/5');
+        handleFiles(e.dataTransfer.files);
+      });
+    }
+
+    async function handleFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+
+      for (const file of fileList) {
+        const lower = file.name.toLowerCase();
+        if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) {
+          showToast(`Файл «${file.name}» пропущен (нужен .ttf или .otf)`, 'warn');
+          continue;
+        }
+
+        try {
+          const arrayBuf = await file.arrayBuffer();
+          const uint8 = new Uint8Array(arrayBuf);
+          const info = parseSFNT(uint8);
+
+          const id = 'font_' + (fontIdCounter++);
+          const cleanName = file.name.replace(/\.(ttf|otf)$/i, '');
+          const previewFamily = 'Preview_' + id;
+
+          // Регистрируем шрифт для живого предпросмотра
+          try {
+            const face = new FontFace(previewFamily, arrayBuf.slice(0));
+            await face.load();
+            document.fonts.add(face);
+          } catch (e) {
+            console.warn('FontFace preview failed for', file.name, e);
+          }
+
+          state.fonts.push({
+            id,
+            name: cleanName,
+            fileName: file.name,
+            size: file.size,
+            buffer: uint8,
+            info,
+            previewFamily
+          });
+        } catch (err) {
+          showToast(`Ошибка чтения «${file.name}»: ${err.message}`, 'error');
+        }
+      }
+
+      renderFontsList();
+      refreshSelects();
+
+      // Если загружены 2+ шрифта, подсказываем автоподбор
+      if (state.fonts.length >= 2 && !document.getElementById('base-font-select').value) {
+        autoPickFonts(true);
+      }
+    }
+
+    function removeFont(id) {
+      state.fonts = state.fonts.filter(f => f.id !== id);
+      renderFontsList();
+      refreshSelects();
+    }
+
+    function renderFontsList() {
+      const list = document.getElementById('fonts-list');
+      const badge = document.getElementById('font-count-badge');
+      badge.textContent = `${state.fonts.length} ${state.fonts.length === 1 ? 'файл' : (state.fonts.length >= 2 && state.fonts.length <= 4 ? 'файла' : 'файлов')}`;
+
+      if (!state.fonts.length) {
+        list.innerHTML = '';
+        return;
+      }
+
+      list.innerHTML = state.fonts.map(f => {
+        const badges = [];
+        if (f.info.hasCFF) {
+          badges.push(`<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">OTF CFF</span>`);
+        } else if (f.info.hasGlyf) {
+          badges.push(`<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30">TTF glyf</span>`);
+        }
+        if (f.info.hasCBDT) {
+          badges.push(`<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">CBDT/CBLC Emoji</span>`);
+        }
+        if (f.info.hasSbix) {
+          badges.push(`<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-orange-500/20 text-orange-300 border border-orange-500/30">sbix Emoji</span>`);
+        }
+        if (f.info.hasSVG) {
+          badges.push(`<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">SVG</span>`);
+        }
+        if (f.info.hasCOLR) {
+          badges.push(`<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-pink-500/20 text-pink-300 border border-pink-500/30">COLR/CPAL</span>`);
+        }
+
+        return `
+          <div class="bg-surface-950/70 border border-surface-800 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-white truncate">${escapeHtml(f.fileName)}</div>
+                <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                  ${badges.join('')}
+                  <span class="text-[11px] text-gray-500">${formatBytes(f.size)}</span>
+                </div>
+              </div>
+              <button onclick="removeFont('${f.id}')" title="Удалить шрифт" class="p-2 rounded-lg text-gray-400 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div class="bg-surface-900/90 border border-surface-800/80 rounded-lg px-3 py-2 text-sm text-gray-200 truncate" style="font-family: '${f.previewFamily}', sans-serif;">
+              Привет • Français éèç • Hello 123 • 😍🔥🇷🇺
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    // =========================================================================
+    // ОБНОВЛЕНИЕ СЕЛЕКТОВ И АВТОПОДБОР
+    // =========================================================================
+    function refreshSelects() {
+      const baseSel = document.getElementById('base-font-select');
+      const prevBase = baseSel.value;
+
+      if (!state.fonts.length) {
+        baseSel.innerHTML = '<option value="">— Сначала загрузите шрифты —</option>';
+      } else {
+        baseSel.innerHTML = state.fonts.map(f => `<option value="${f.id}">${escapeHtml(f.fileName)}</option>`).join('');
+        if (state.fonts.some(f => f.id === prevBase)) {
+          baseSel.value = prevBase;
+        } else {
+          baseSel.value = state.fonts[0].id;
+          onBaseFontChange();
+        }
+      }
+
+      document.querySelectorAll('.donor-select').forEach(sel => {
+        const prev = sel.value;
+        const options = ['<option value="">Оставить из базы</option>']
+          .concat(state.fonts.map(f => `<option value="${f.id}">${escapeHtml(f.fileName)}</option>`));
+        sel.innerHTML = options.join('');
+        if (state.fonts.some(f => f.id === prev)) {
+          sel.value = prev;
+        }
+      });
+
+      // Селект донора цвета (CPAL)
+      const colorDonorSel = document.getElementById('color-donor-select');
+      const prevColorDonor = colorDonorSel.value;
+      const colorFonts = state.fonts.filter(f => f.info.hasCOLR);
+      if (!colorFonts.length) {
+        colorDonorSel.innerHTML = '<option value="">— Нет загруженных шрифтов с CPAL —</option>';
+      } else {
+        colorDonorSel.innerHTML = '<option value="">— Выберите шрифт с таблицей CPAL —</option>' +
+          colorFonts.map(f => `<option value="${f.id}">${escapeHtml(f.fileName)} (${f.info.cpalColors.length} цв.)</option>`).join('');
+        if (colorFonts.some(f => f.id === prevColorDonor)) {
+          colorDonorSel.value = prevColorDonor;
+        }
+      }
+      renderDonorSwatches();
+    }
+
+    function onBaseFontChange() {
+      const baseId = document.getElementById('base-font-select').value;
+      const baseFont = state.fonts.find(f => f.id === baseId);
+      if (baseFont) {
+        document.getElementById('output-font-name').value = baseFont.name + ' Custom';
+      }
+    }
+
+    function autoPickFonts(silent = false) {
+      if (!state.fonts.length) {
+        if (!silent) showToast('Сначала загрузите хотя бы один шрифт', 'warn');
+        return;
+      }
+      const emojiFont = state.fonts.find(f => f.info.hasCBDT || f.info.hasSbix);
+      const textFont = state.fonts.find(f => !f.info.hasCBDT && !f.info.hasSbix) || state.fonts[0];
+
+      if (textFont) {
+        document.getElementById('base-font-select').value = textFont.id;
+        onBaseFontChange();
+      }
+      if (emojiFont && emojiFont.id !== textFont.id) {
+        document.getElementById('donor-emoji').value = emojiFont.id;
+        document.getElementById('output-font-name').value = textFont.name + ' + Emoji';
+        if (!silent) showToast(`Автоподбор: база «${textFont.name}» + эмодзи из «${emojiFont.name}»`, 'success');
+      } else if (!silent) {
+        showToast('Выбран основной шрифт. Загрузите шрифт с эмодзи для объединения.', 'info');
+      }
+    }
+
+    // =========================================================================
+    // УПРАВЛЕНИЕ ЦВЕТОМ (COLR / CPAL)
+    // =========================================================================
+    function setColorMode(mode) {
+      state.colorMode = mode;
+      ['none', 'custom', 'donor'].forEach(m => {
+        const btn = document.getElementById('color-tab-' + m);
+        if (m === mode) {
+          btn.className = 'color-tab py-2 px-2 rounded-lg text-xs font-medium transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        } else {
+          btn.className = 'color-tab py-2 px-2 rounded-lg text-xs font-medium transition text-gray-400 hover:text-gray-200 border border-transparent';
+        }
+      });
+
+      document.getElementById('color-panel-custom').classList.toggle('hidden', mode !== 'custom');
+      document.getElementById('color-panel-donor').classList.toggle('hidden', mode !== 'donor');
+    }
+
+    function togglePerBlockColors() {
+      const perBlock = document.getElementById('per-block-color-toggle').checked;
+      document.getElementById('single-color-box').classList.toggle('hidden', perBlock);
+      document.getElementById('per-block-color-box').classList.toggle('hidden', !perBlock);
+      updateReadabilityPreview();
+    }
+
+    function syncColorHex(key, val) {
+      document.getElementById(`color-${key}-hex`).value = val.toUpperCase();
+      updateReadabilityPreview();
+    }
+
+    function syncColorPicker(key, val) {
+      if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+        document.getElementById(`color-${key}-picker`).value = val;
+        updateReadabilityPreview();
+      }
+    }
+
+    function updateReadabilityPreview() {
+      const perBlock = document.getElementById('per-block-color-toggle').checked;
+      const darkEl = document.getElementById('readability-dark');
+      const lightEl = document.getElementById('readability-light');
+
+      if (!perBlock) {
+        const col = document.getElementById('color-main-picker').value;
+        darkEl.style.color = col;
+        lightEl.style.color = col;
+        darkEl.innerHTML = 'Привет • Hello 123';
+        lightEl.innerHTML = 'Привет • Hello 123';
+      } else {
+        const cCyr = document.getElementById('color-cyr-picker').value;
+        const cLat = document.getElementById('color-lat-picker').value;
+        const cDig = document.getElementById('color-dig-picker').value;
+        const cPunc = document.getElementById('color-punc-picker').value;
+        const html = `<span style="color:${cCyr}">Привет</span> <span style="color:${cPunc}">•</span> <span style="color:${cLat}">Hello</span> <span style="color:${cDig}">123</span>`;
+        darkEl.innerHTML = html;
+        lightEl.innerHTML = html;
+      }
+    }
+
+    function renderDonorSwatches() {
+      const selId = document.getElementById('color-donor-select').value;
+      const container = document.getElementById('donor-swatches');
+      const hint = document.getElementById('donor-swatch-hint');
+      container.innerHTML = '';
+      state.selectedDonorColor = null;
+
+      const font = state.fonts.find(f => f.id === selId);
+      if (!font || !font.info.cpalColors.length) {
+        hint.textContent = 'Выберите шрифт с таблицей CPAL, чтобы увидеть его палитру.';
+        return;
+      }
+
+      state.selectedDonorColor = font.info.cpalColors[0];
+      hint.textContent = `Выбран цвет: ${state.selectedDonorColor}`;
+
+      font.info.cpalColors.forEach((hex, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-9 h-9 rounded-full border-2 transition ${idx === 0 ? 'border-white scale-110' : 'border-surface-700 hover:scale-105'}`;
+        btn.style.backgroundColor = hex;
+        btn.title = hex;
+        btn.onclick = () => {
+          state.selectedDonorColor = hex;
+          hint.textContent = `Выбран цвет: ${hex}`;
+          container.querySelectorAll('button').forEach(b => b.classList.remove('border-white', 'scale-110'));
+          btn.classList.add('border-white', 'scale-110');
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // СБОРКА ШРИФТА ЧЕРЕЗ PYODIDE
+    // =========================================================================
+    async function buildFont() {
+      if (!state.pyodideReady) {
+        showToast('Движок Pyodide ещё загружается, подождите пару секунд...', 'warn');
+        return;
+      }
+      if (!state.fonts.length) {
+        showToast('Загрузите хотя бы один шрифт', 'warn');
+        return;
+      }
+
+      const baseId = document.getElementById('base-font-select').value;
+      if (!baseId) {
+        showToast('Выберите базовый шрифт', 'warn');
+        return;
+      }
+
+      const btn = document.getElementById('btn-build');
+      const btnText = document.getElementById('btn-build-text');
+      const btnIcon = document.getElementById('btn-build-icon');
+      const logStatus = document.getElementById('log-status');
+
+      btn.disabled = true;
+      btnIcon.textContent = '⏳';
+      btnText.textContent = 'Сборка шрифта... (может занять 20–40 сек)';
+      logStatus.textContent = 'В процессе...';
+      clearLog();
+
+      // Даём браузеру отрисовать состояние загрузки
+      await new Promise(r => setTimeout(r, 60));
+
+      try {
+        // 1. Записываем все загруженные шрифты в виртуальную ФС Pyodide
+        appendLog('Передача файлов в виртуальную файловую систему...');
+        const fontPaths = {};
+        for (const f of state.fonts) {
+          const path = `/tmp/${f.id}.font`;
+          state.pyodide.FS.writeFile(path, f.buffer);
+          fontPaths[f.id] = path;
+        }
+
+        // 2. Собираем конфигурацию
+        const perBlockColor = document.getElementById('per-block-color-toggle').checked;
+        let colorConfig = { mode: state.colorMode };
+        if (state.colorMode === 'custom') {
+          if (perBlockColor) {
+            colorConfig.per_block = true;
+            colorConfig.colors = {
+              cyrillic: document.getElementById('color-cyr-picker').value,
+              latin: document.getElementById('color-lat-picker').value,
+              digits: document.getElementById('color-dig-picker').value,
+              punct: document.getElementById('color-punc-picker').value,
+              default: document.getElementById('color-cyr-picker').value,
+            };
+          } else {
+            colorConfig.per_block = false;
+            colorConfig.main = document.getElementById('color-main-picker').value;
+          }
+        } else if (state.colorMode === 'donor') {
+          colorConfig.main = state.selectedDonorColor || '#34d399';
+        }
+
+        const config = {
+          font_paths: fontPaths,
+          base_id: baseId,
+          donors: {
+            emoji: document.getElementById('donor-emoji').value || null,
+            cyrillic: document.getElementById('donor-cyrillic').value || null,
+            latin: document.getElementById('donor-latin').value || null,
+            digits: document.getElementById('donor-digits').value || null,
+            punct: document.getElementById('donor-punct').value || null,
+            custom: document.getElementById('donor-custom').value || null,
+          },
+          custom_range: document.getElementById('custom-range-input').value.trim(),
+          output_name: (document.getElementById('output-font-name').value.trim() || 'MyCustomFont'),
+          scale: parseFloat(document.getElementById('tune-scale').value) || 1.0,
+          y_offset: parseInt(document.getElementById('tune-yoffset').value, 10) || 0,
+          align_metrics: document.getElementById('tune-align-metrics').checked,
+          color: colorConfig,
+        };
+
+        // Пробрасываем логгер в Python
+        window.__pyLog = (msg) => appendLog(msg);
+
+        state.pyodide.globals.set('CONFIG_JSON', JSON.stringify(config));
+        const outPath = await state.pyodide.runPythonAsync(`run_merge(CONFIG_JSON)`);
+
+        // 3. Читаем итоговый файл из виртуальной ФС
+        const outBytes = state.pyodide.FS.readFile(outPath);
+        state.resultBytes = new Uint8Array(outBytes);
+        const safeFileName = config.output_name.replace(/[^\w\-А-Яа-яЁё ]+/g, '').trim().replace(/\s+/g, '_') || 'CustomFont';
+        state.resultFileName = safeFileName + '.ttf';
+
+        // Очищаем временные файлы
+        try {
+          state.pyodide.FS.unlink(outPath);
+          for (const p of Object.values(fontPaths)) state.pyodide.FS.unlink(p);
+        } catch (_) {}
+
+        // 4. Загружаем результат в живой предпросмотр
+        await showResultPreview(state.resultBytes, state.resultFileName);
+        logStatus.textContent = 'Готово';
+        showToast('Шрифт успешно собран!', 'success');
+      } catch (err) {
+        console.error(err);
+        appendLog('ОШИБКА: ' + err.message);
+        logStatus.textContent = 'Ошибка';
+        document.getElementById('log-details').open = true;
+        showToast('Ошибка при сборке шрифта. Подробности в логе.', 'error');
+      } finally {
+        btn.disabled = false;
+        btnIcon.textContent = '⚡';
+        btnText.textContent = 'Собрать шрифт (.TTF)';
+      }
+    }
+
+    async function showResultPreview(uint8Bytes, fileName) {
+      const section = document.getElementById('result-section');
+      const meta = document.getElementById('result-meta');
+      const preview = document.getElementById('result-preview');
+
+      meta.textContent = `${fileName} • ${formatBytes(uint8Bytes.byteLength)}`;
+      section.classList.remove('hidden');
+
+      const family = 'BuiltFont_' + Date.now();
+      state.resultPreviewFamily = family;
+      try {
+        const face = new FontFace(family, uint8Bytes.buffer.slice(0));
+        await face.load();
+        document.fonts.add(face);
+        preview.style.fontFamily = `'${family}', sans-serif`;
+      } catch (e) {
+        appendLog('Предупреждение предпросмотра: браузер не смог отрисовать шрифт напрямую (' + e.message + '), но файл сохранён.');
+      }
+
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function updatePreviewStyle() {
+      const size = document.getElementById('preview-size').value;
+      document.getElementById('preview-size-val').textContent = size + 'px';
+      document.getElementById('result-preview').style.fontSize = size + 'px';
+    }
+
+    function setPreviewBg(mode) {
+      const preview = document.getElementById('result-preview');
+      const btnDark = document.getElementById('preview-bg-dark');
+      const btnLight = document.getElementById('preview-bg-light');
+      if (mode === 'dark') {
+        preview.classList.remove('bg-[#f8fafc]', 'text-gray-900');
+        preview.classList.add('bg-[#0f1115]', 'text-white');
+        btnDark.className = 'px-3 py-1.5 bg-surface-800 text-white font-medium';
+        btnLight.className = 'px-3 py-1.5 bg-surface-950 text-gray-400';
+      } else {
+        preview.classList.remove('bg-[#0f1115]', 'text-white');
+        preview.classList.add('bg-[#f8fafc]', 'text-gray-900');
+        btnLight.className = 'px-3 py-1.5 bg-surface-800 text-white font-medium';
+        btnDark.className = 'px-3 py-1.5 bg-surface-950 text-gray-400';
+      }
+    }
+
+    function downloadResultFont() {
+      if (!state.resultBytes) return;
+      const blob = new Blob([state.resultBytes], { type: 'font/ttf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = state.resultFileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    // =========================================================================
+    // PYTHON-ДВИЖОК СБОРКИ (FONTTOOLS)
+    // =========================================================================
+    const PYTHON_MERGE_SCRIPT = `
+import json
+import re
+import js
+from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib.tables._g_l_y_f import Glyph
+from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.cu2quPen import Cu2QuPen
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.colorLib.builder import buildCOLR, buildCPAL
+
+def log(msg):
+    js.window.__pyLog(str(msg))
+
+def hex_to_rgba(hex_str):
+    h = hex_str.lstrip('#')
+    if len(h) != 6:
+        return (0.2, 0.8, 0.6, 1.0)
+    r = int(h[0:2], 16) / 255.0
+    g = int(h[2:4], 16) / 255.0
+    b = int(h[4:6], 16) / 255.0
+    return (r, g, b, 1.0)
+
+def parse_custom_range(text):
+    cps = set()
+    if not text:
+        return cps
+    tokens = re.split(r'[\\s,;]+', text.strip())
+    for tok in tokens:
+        if not tok:
+            continue
+        m = re.match(r'^(?:U\\+|0x)?([0-9A-Fa-f]{4,6})-(?:U\\+|0x)?([0-9A-Fa-f]{4,6})$', tok)
+        if m:
+            start = int(m.group(1), 16)
+            end = int(m.group(2), 16)
+            if start <= end and (end - start) <= 65536:
+                for cp in range(start, end + 1):
+                    cps.add(cp)
+        else:
+            for ch in tok:
+                cps.add(ord(ch))
+    return cps
+
+def get_block_for_cp(cp, custom_set):
+    if cp in custom_set:
+        return 'custom'
+    # Кириллица
+    if (0x0400 <= cp <= 0x052F) or (0x2DE0 <= cp <= 0x2DFF) or (0xA640 <= cp <= 0xA69F):
+        return 'cyrillic'
+    # Цифры
+    if 0x0030 <= cp <= 0x0039:
+        return 'digits'
+    # Латиница + диакритика (включая французские é, è, ê, ç, œ)
+    if (0x0041 <= cp <= 0x005A) or (0x0061 <= cp <= 0x007A) or (0x00C0 <= cp <= 0x024F) or (0x1E00 <= cp <= 0x1EFF):
+        return 'latin'
+    # Знаки препинания, типографика, валюты, стрелки, мат. знаки
+    if (
+        (0x0020 <= cp <= 0x002F) or
+        (0x003A <= cp <= 0x0040) or
+        (0x005B <= cp <= 0x0060) or
+        (0x007B <= cp <= 0x007E) or
+        (0x00A0 <= cp <= 0x00BF) or
+        (0x2000 <= cp <= 0x206F) or
+        (0x20A0 <= cp <= 0x20CF) or
+        (0x2190 <= cp <= 0x22FF)
+    ):
+        return 'punct'
+    return 'other'
+
+def get_cbdt_glyphs(font):
+    cbdt_set = set()
+    if 'CBDT' in font and hasattr(font['CBDT'], 'strikeData'):
+        for strike in font['CBDT'].strikeData:
+            cbdt_set.update(strike.keys())
+    return cbdt_set
+
+def ensure_truetype_tables(font):
+    """Гарантирует наличие glyf/loca и корректных maxp/head/post для TrueType-контейнера."""
+    glyph_order = font.getGlyphOrder()
+
+    if 'CFF ' in font or 'CFF2' in font:
+        log('Конвертация базового OTF (CFF) в TrueType (glyf)...')
+        glyph_set = font.getGlyphSet()
+        glyf_table = newTable('glyf')
+        glyf_table.glyphs = {}
+        for gname in glyph_order:
+            rec = DecomposingRecordingPen(glyph_set)
+            try:
+                glyph_set[gname].draw(rec)
+            except Exception:
+                pass
+            tt_pen = TTGlyphPen(None)
+            cu2qu = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True)
+            rec.replay(cu2qu)
+            glyf_table.glyphs[gname] = tt_pen.glyph()
+        font['glyf'] = glyf_table
+        font['loca'] = newTable('loca')
+        if 'CFF ' in font:
+            del font['CFF ']
+        if 'CFF2' in font:
+            del font['CFF2']
+        font.sfntVersion = '\\x00\\x01\\x00\\x00'
+    elif 'glyf' not in font:
+        log('Создание таблиц glyf и loca в эмодзи-контейнере...')
+        glyf_table = newTable('glyf')
+        glyf_table.glyphs = {gname: Glyph() for gname in glyph_order}
+        font['glyf'] = glyf_table
+        font['loca'] = newTable('loca')
+
+    # Обновляем maxp до версии 1.0
+    maxp = font['maxp']
+    maxp.tableVersion = 0x00010000
+    maxp.numGlyphs = len(glyph_order)
+    for attr, val in [
+        ('maxZones', 2),
+        ('maxTwilightPoints', 0),
+        ('maxStorage', 0),
+        ('maxFunctionDefs', 0),
+        ('maxInstructionDefs', 0),
+        ('maxStackElements', 0),
+        ('maxSizeOfInstructions', 0),
+        ('maxComponentElements', 0),
+        ('maxComponentDepth', 0),
+    ]:
+        if not hasattr(maxp, attr) or getattr(maxp, attr) is None:
+            setattr(maxp, attr, val)
+
+    font['head'].indexToLocFormat = 1
+    if 'post' in font:
+        font['post'].formatType = 2.0
+        font['post'].extraNames = []
+        font['post'].mapping = {}
+
+def update_cmap_tables(font, cp_to_gname):
+    if 'cmap' not in font:
+        font['cmap'] = newTable('cmap')
+        font['cmap'].tableVersion = 0
+        font['cmap'].tables = []
+
+    needs_format12 = any(cp > 0xFFFF for cp in cp_to_gname.keys())
+    has_format12 = any(t.format == 12 for t in font['cmap'].tables)
+
+    if needs_format12 and not has_format12:
+        st12 = CmapSubtable.newSubtable(12)
+        st12.platformID = 3
+        st12.platEncID = 10
+        st12.language = 0
+        st12.cmap = dict(font.getBestCmap() or {})
+        font['cmap'].tables.append(st12)
+
+    for table in font['cmap'].tables:
+        is_unicode = (table.platformID == 0) or (table.platformID == 3 and table.platEncID in (1, 10))
+        if not is_unicode:
+            continue
+        if table.format == 4:
+            for cp, gname in cp_to_gname.items():
+                if cp <= 0xFFFF:
+                    table.cmap[cp] = gname
+        elif table.format == 12:
+            for cp, gname in cp_to_gname.items():
+                table.cmap[cp] = gname
+
+def update_name_table(font, output_name):
+    if 'name' not in font:
+        return
+    ps_name = re.sub(r'[^A-Za-z0-9\\-]', '', output_name.replace(' ', '-')) or 'CustomFont'
+    name_table = font['name']
+    for nid, val in [(1, output_name), (4, output_name), (6, ps_name), (16, output_name)]:
+        # Обновляем для Windows Unicode BMP и Mac
+        name_table.setName(val, nid, 3, 1, 0x0409)
+        name_table.setName(val, nid, 1, 0, 0)
+
+def run_merge(config_json):
+    cfg = json.loads(config_json)
+    font_paths = cfg['font_paths']
+    base_id = cfg['base_id']
+    donors = cfg['donors']
+    custom_set = parse_custom_range(cfg.get('custom_range', ''))
+    user_scale = float(cfg.get('scale', 1.0))
+    y_offset = int(cfg.get('y_offset', 0))
+    align_metrics = bool(cfg.get('align_metrics', True))
+    output_name = cfg.get('output_name', 'MyCustomFont')
+    color_cfg = cfg.get('color', {'mode': 'none'})
+
+    # Определяем, какие шрифты вообще задействованы
+    used_ids = {base_id}
+    for d_id in donors.values():
+        if d_id:
+            used_ids.add(d_id)
+
+    loaded_fonts = {}
+    for fid in used_ids:
+        log(f'Открытие шрифта {fid}...')
+        loaded_fonts[fid] = TTFont(font_paths[fid])
+
+    # Проверяем, есть ли CBDT/CBLC эмодзи в выбранной сборке
+    emoji_donor_id = donors.get('emoji') or base_id
+    emoji_container_id = None
+    if 'CBDT' in loaded_fonts[emoji_donor_id] and 'CBLC' in loaded_fonts[emoji_donor_id]:
+        emoji_container_id = emoji_donor_id
+        log('Обнаружены растровые эмодзи (CBDT/CBLC). Используем эмодзи-шрифт как контейнер-носитель.')
+
+    if emoji_container_id:
+        target_id = emoji_container_id
+        target_font = loaded_fonts[target_id]
+    else:
+        target_id = base_id
+        target_font = loaded_fonts[target_id]
+
+    # Если смешиваются OTF и TTF или добавляется COLR или есть CBDT — приводим контейнер к TrueType
+    has_mixed_formats = len(used_ids) > 1
+    wants_colr = color_cfg.get('mode') in ('custom', 'donor')
+    if emoji_container_id or has_mixed_formats or wants_colr:
+        ensure_truetype_tables(target_font)
+
+    target_upm = target_font['head'].unitsPerEm
+    target_cmap = dict(target_font.getBestCmap() or {})
+    cbdt_glyphs = get_cbdt_glyphs(target_font)
+    glyph_order = list(target_font.getGlyphOrder())
+    glyf_table = target_font['glyf']
+    hmtx_table = target_font['hmtx']
+
+    # Выравнивание межстрочных метрик по текстовому базовому шрифту
+    text_base_font = loaded_fonts[base_id]
+    if align_metrics and target_id != base_id:
+        log('Выравнивание межстрочных метрик по текстовому шрифту...')
+        m_scale = target_upm / float(text_base_font['head'].unitsPerEm)
+        if 'hhea' in text_base_font and 'hhea' in target_font:
+            target_font['hhea'].ascent = int(round(text_base_font['hhea'].ascent * m_scale))
+            target_font['hhea'].descent = int(round(text_base_font['hhea'].descent * m_scale))
+            target_font['hhea'].lineGap = int(round(text_base_font['hhea'].lineGap * m_scale))
+        if 'OS/2' in text_base_font and 'OS/2' in target_font:
+            target_font['OS/2'].sTypoAscender = int(round(text_base_font['OS/2'].sTypoAscender * m_scale))
+            target_font['OS/2'].sTypoDescender = int(round(text_base_font['OS/2'].sTypoDescender * m_scale))
+            target_font['OS/2'].sTypoLineGap = int(round(text_base_font['OS/2'].sTypoLineGap * m_scale))
+            target_font['OS/2'].usWinAscent = max(0, int(round(text_base_font['OS/2'].usWinAscent * m_scale)))
+            target_font['OS/2'].usWinDescent = max(0, int(round(text_base_font['OS/2'].usWinDescent * m_scale)))
+
+    # Формируем карту переноса: codepoint -> (donor_id, block_name)
+    transfer_plan = {}
+
+    # 1) Если контейнер — эмодзи-шрифт, а база — другой шрифт, переносим все текстовые символы базы
+    if target_id != base_id:
+        base_cmap = text_base_font.getBestCmap() or {}
+        for cp in base_cmap.keys():
+            blk = get_block_for_cp(cp, custom_set)
+            # Не перезаписываем существующие эмодзи-битмапы случайными символами из базы
+            if cp in target_cmap and target_cmap[cp] in cbdt_glyphs:
+                continue
+            transfer_plan[cp] = (base_id, blk)
+
+    # 2) Применяем явные доноры по блокам
+    for blk_name in ['cyrillic', 'latin', 'digits', 'punct', 'custom']:
+        d_id = donors.get(blk_name)
+        if not d_id or d_id == target_id:
+            continue
+        d_cmap = loaded_fonts[d_id].getBestCmap() or {}
+        for cp in d_cmap.keys():
+            if get_block_for_cp(cp, custom_set) == blk_name:
+                transfer_plan[cp] = (d_id, blk_name)
+
+    log(f'Запланирован перенос {len(transfer_plan)} символов...')
+
+    # Кэш glyphSet и метаданных доноров
+    donor_cache = {}
+    for fid, fobj in loaded_fonts.items():
+        donor_cache[fid] = {
+            'glyphset': fobj.getGlyphSet(),
+            'cmap': fobj.getBestCmap() or {},
+            'upm': float(fobj['head'].unitsPerEm),
+            'is_cff': ('CFF ' in fobj or 'CFF2' in fobj),
+            'hmtx': fobj['hmtx'],
+        }
+
+    new_cmap_entries = {}
+    glyph_block_map = {}  # gname -> block_name (для поблочной раскраски COLR)
+    existing_gnames_set = set(glyph_order)
+    transferred_count = 0
+
+    for cp, (d_id, blk_name) in transfer_plan.items():
+        d_info = donor_cache[d_id]
+        src_gname = d_info['cmap'].get(cp)
+        if not src_gname:
+            continue
+
+        scale = (target_upm / d_info['upm']) * user_scale
+
+        # Извлекаем и трансформируем контур
+        rec = DecomposingRecordingPen(d_info['glyphset'])
+        try:
+            d_info['glyphset'][src_gname].draw(rec)
+        except Exception:
+            continue
+
+        tt_pen = TTGlyphPen(None)
+        if d_info['is_cff']:
+            cu2qu = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True)
+            t_pen = TransformPen(cu2qu, (scale, 0, 0, scale, 0, y_offset))
+        else:
+            t_pen = TransformPen(tt_pen, (scale, 0, 0, scale, 0, y_offset))
+
+        rec.replay(t_pen)
+        new_glyph = tt_pen.glyph()
+
+        # Вычисляем ширину и LSB
+        adv_w, lsb = d_info['hmtx'][src_gname]
+        new_adv = max(0, int(round(adv_w * scale)))
+        if new_glyph.numberOfContours != 0:
+            new_glyph.recalcBounds(glyf_table)
+            new_lsb = int(new_glyph.xMin)
+        else:
+            new_lsb = int(round(lsb * scale))
+
+        # Решаем: заменить на месте или добавить в конец glyphOrder
+        existing_gname = target_cmap.get(cp)
+        if existing_gname and (existing_gname not in cbdt_glyphs):
+            dst_gname = existing_gname
+        else:
+            dst_gname = f'u{cp:04X}_m'
+            idx = 1
+            while dst_gname in existing_gnames_set:
+                dst_gname = f'u{cp:04X}_m{idx}'
+                idx += 1
+            glyph_order.append(dst_gname)
+            existing_gnames_set.add(dst_gname)
+            new_cmap_entries[cp] = dst_gname
+
+        glyf_table.glyphs[dst_gname] = new_glyph
+        hmtx_table[dst_gname] = (new_adv, new_lsb)
+        glyph_block_map[dst_gname] = blk_name
+        transferred_count += 1
+
+    # Применяем обновлённый glyphOrder и cmap
+    target_font.setGlyphOrder(glyph_order)
+    target_font['maxp'].numGlyphs = len(glyph_order)
+    if new_cmap_entries:
+        update_cmap_tables(target_font, new_cmap_entries)
+
+    log(f'Успешно перенесено глифов: {transferred_count}. Всего глифов в шрифте: {len(glyph_order)}.')
+
+    # Обработка цвета (COLR v0 / CPAL v0)
+    c_mode = color_cfg.get('mode', 'none')
+    if c_mode == 'none':
+        if 'COLR' in target_font:
+            del target_font['COLR']
+        if 'CPAL' in target_font:
+            del target_font['CPAL']
+    elif c_mode in ('custom', 'donor'):
+        log('Генерация таблиц COLR v0 / CPAL v0 для текстовых глифов...')
+        palette = []
+        color_to_idx = {}
+
+        def get_color_idx(hex_val):
+            h = hex_val.upper()
+            if h not in color_to_idx:
+                color_to_idx[h] = len(palette)
+                palette.append(hex_to_rgba(h))
+            return color_to_idx[h]
+
+        per_block = bool(color_cfg.get('per_block', False))
+        final_cmap = target_font.getBestCmap() or {}
+        color_glyphs = {}
+
+        for cp, gname in final_cmap.items():
+            if gname in cbdt_glyphs:
+                continue
+            g = glyf_table.glyphs.get(gname)
+            if not g or g.numberOfContours == 0:
+                continue
+
+            if per_block:
+                blk = glyph_block_map.get(gname) or get_block_for_cp(cp, custom_set)
+                col_hex = color_cfg['colors'].get(blk, color_cfg['colors'].get('default', '#34d399'))
+            else:
+                col_hex = color_cfg.get('main', '#34d399')
+
+            c_idx = get_color_idx(col_hex)
+            color_glyphs[gname] = [(gname, c_idx)]
+
+        if color_glyphs and palette:
+            target_font['CPAL'] = buildCPAL([palette])
+            target_font['COLR'] = buildCOLR(color_glyphs, version=0)
+            log(f'Раскрашено векторных глифов: {len(color_glyphs)}, цветов в палитре: {len(palette)}.')
+
+    # Обновляем название шрифта
+    update_name_table(target_font, output_name)
+
+    out_path = '/tmp/output_merged.ttf'
+    log('Компиляция и сохранение итогового .TTF...')
+    target_font.save(out_path)
+    log('Сборка завершена!')
+
+    # Закрываем открытые шрифты для освобождения памяти
+    for fobj in loaded_fonts.values():
+        try:
+            fobj.close()
+        except Exception:
+            pass
+
+    return out_path
+`;
+  </script>
+</body>
+</html>

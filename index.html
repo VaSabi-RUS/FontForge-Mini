@@ -55,11 +55,17 @@
     .animate-fade-slide {
       animation: fadeSlide 0.2s ease-out forwards;
     }
+    /* Запрет случайного скролла при рисовании на холсте */
+    #glyph-canvas {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
   </style>
 </head>
 <body class="font-sans antialiased min-h-screen pb-16">
 
-  <!-- Шапка с индикатором статуса Pyodide -->
+  <!-- Шапка с индикатором статуса Pyodide и вкладками -->
   <header class="sticky top-0 z-30 bg-surface-950/90 backdrop-blur-md border-b border-surface-800">
     <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 min-w-0">
@@ -68,7 +74,7 @@
         </div>
         <div class="truncate">
           <h1 class="text-base sm:text-lg font-bold text-white leading-tight truncate">FontForge Mini</h1>
-          <p class="text-xs text-gray-400 truncate">Конструктор шрифтов в браузере</p>
+          <p class="text-xs text-gray-400 truncate">Конструктор и редактор шрифтов</p>
         </div>
       </div>
 
@@ -81,34 +87,28 @@
         </button>
       </div>
     </div>
+
+    <!-- Главные вкладки -->
+    <div class="max-w-3xl mx-auto px-4 pb-2.5">
+      <div class="grid grid-cols-2 gap-1.5 bg-surface-900 p-1 rounded-xl border border-surface-800">
+        <button type="button" id="main-tab-builder" onclick="switchMainTab('builder')" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-center gap-1.5">
+          <span>🧩</span> Сборка и шрифты
+        </button>
+        <button type="button" id="main-tab-editor" onclick="switchMainTab('editor')" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-gray-400 hover:text-gray-200 border border-transparent flex items-center justify-center gap-1.5">
+          <span>✏️</span> Редактор букв
+          <span id="edited-count-badge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 text-surface-950">0</span>
+        </button>
+      </div>
+    </div>
   </header>
 
   <!-- Контейнер для уведомлений (вместо alert) -->
   <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- Основной контент -->
-  <main class="max-w-3xl mx-auto px-4 pt-5 space-y-6">
-
-    <!-- СЕКЦИЯ 1: Библиотека шрифтов -->
-    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 sm:p-5 space-y-4">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-base font-semibold text-white">1. Библиотека шрифтов</h2>
-          <p class="text-xs text-gray-400 mt-0.5">Загрузите один или несколько файлов .ttf / .otf</p>
-        </div>
-        <span id="font-count-badge" class="text-xs px-2.5 py-1 rounded-full bg-surface-800 text-gray-300 border border-surface-700">
-          0 файлов
-        </span>
-      </div>
-
-      <!-- Зона загрузки (Drag & Drop + Кнопка для мобильных) -->
-      <div id="drop-zone" class="relative border-2 border-dashed border-surface-700 hover:border-emerald-500/60 bg-surface-950/60 rounded-2xl p-6 text-center transition cursor-pointer">
-        <input id="file-input" type="file" accept=".ttf,.otf" multiple class="hidden" />
-        <div class="flex flex-col items-center gap-2">
-          <svg class="w-9 h-9 text-emerald-400/80" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
-          </svg>
-          <p class="text-sm font-medium text-gray-200">Нажмите, чтобы выбрать шрифты</p>
+  <!-- ===================================================================== -->
+  <!-- ВКЛАДКА 1: СБОРКА И ШРИФТЫ                                            -->
+  <!-- ===================================================================== -->
+  <main id="view-builder" class="max-w-3xl mx-auto px-4 pt-5 space-y-6">
           <p class="text-xs text-gray-500">или перетащите файлы .TTF / .OTF сюда</p>
         </div>
       </div>
@@ -334,6 +334,15 @@
         </div>
       </details>
 
+      <!-- Блок: Изменённые в редакторе буквы -->
+      <div id="edited-glyphs-summary" class="hidden bg-surface-950/70 border border-emerald-500/30 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-emerald-300">✏️ Изменённые буквы (вольются в итоговый .TTF)</span>
+          <button type="button" onclick="clearAllEditedGlyphs()" class="text-[11px] text-rose-400 hover:text-rose-300">Сбросить все</button>
+        </div>
+        <div id="edited-glyphs-chips" class="flex flex-wrap gap-2"></div>
+      </div>
+
       <!-- Кнопка сборки -->
       <button id="btn-build" onclick="buildFont()" class="w-full py-3.5 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-surface-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/15 flex items-center justify-center gap-2">
         <span id="btn-build-icon">⚡</span>
@@ -395,6 +404,267 @@ English: The quick brown fox jumps 0123456789
 
   </main>
 
+  <!-- ===================================================================== -->
+  <!-- ВКЛАДКА 2: БАЗОВЫЙ РЕДАКТОР БУКВ (GLYPH EDITOR)                       -->
+  <!-- ===================================================================== -->
+  <main id="view-editor" class="hidden max-w-3xl mx-auto px-4 pt-5 space-y-5">
+
+    <!-- 1. Выбор шрифта и символа -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-base font-semibold text-white">1. Выбор буквы</h2>
+        <span id="editor-glyph-info" class="text-[11px] font-mono text-gray-400">Не загружено</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+        <select id="editor-font-select" class="sm:col-span-6 bg-surface-950 border border-surface-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+          <option value="">— Сначала загрузите шрифт —</option>
+        </select>
+        <div class="sm:col-span-6 flex gap-2">
+          <input id="editor-char-input" type="text" maxlength="2" value="Г" placeholder="Буква" class="w-16 text-center bg-surface-950 border border-surface-700 rounded-xl px-2 py-2.5 text-base font-bold text-white focus:outline-none focus:border-emerald-500" />
+          <button type="button" onclick="loadGlyphToEditor()" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-surface-950 font-semibold text-xs sm:text-sm transition">
+            Загрузить глиф
+          </button>
+        </div>
+      </div>
+
+      <!-- Быстрый доступ к популярным буквам -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] text-gray-400 mr-1">Быстро:</span>
+          <button type="button" onclick="quickLoadChar('Г')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">Г</button>
+          <button type="button" onclick="quickLoadChar('т')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">т</button>
+          <button type="button" onclick="quickLoadChar('ш')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">ш</button>
+          <button type="button" onclick="quickLoadChar('д')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">д</button>
+          <button type="button" onclick="quickLoadChar('ё')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">ё</button>
+          <button type="button" onclick="quickLoadChar('й')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">й</button>
+          <button type="button" onclick="quickLoadChar('T')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">T</button>
+          <button type="button" onclick="quickLoadChar('g')" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-xs font-semibold border border-surface-700">g</button>
+        </div>
+
+        <!-- Раскрываемая таблица символов -->
+        <details class="bg-surface-950/60 border border-surface-800 rounded-xl">
+          <summary class="px-3 py-2 text-xs text-gray-400 cursor-pointer select-none flex justify-between">
+            <span>🔤 Таблица символов (Кириллица / Латиница / Цифры)</span>
+            <span class="text-[10px]">открыть</span>
+          </summary>
+          <div id="char-picker-grid" class="p-3 pt-1 space-y-2 border-t border-surface-800/80 max-h-48 overflow-y-auto"></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- 2. Копирование дизайна от другой буквы и трафарет -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-white">📋 Копировать из другой буквы / Трафарет</h2>
+        <button type="button" id="btn-clear-stencil" onclick="clearStencil()" class="hidden text-[11px] px-2 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30">
+          Убрать трафарет
+        </button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <select id="donor-copy-font" class="sm:col-span-6 bg-surface-950 border border-surface-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
+          <option value="">— Шрифт-донор —</option>
+        </select>
+        <input id="donor-copy-char" type="text" maxlength="2" value="T" placeholder="Символ" class="sm:col-span-2 text-center bg-surface-950 border border-surface-700 rounded-xl px-2 py-2 text-sm font-bold text-white focus:outline-none focus:border-emerald-500" />
+        <label class="sm:col-span-4 flex items-center gap-1.5 text-[11px] text-gray-300 px-1">
+          <input id="copy-width-checkbox" type="checkbox" checked class="accent-emerald-500" />
+          Копировать ширину
+        </label>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <button type="button" onclick="copyFromDonorChar('replace')" class="py-2 px-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-medium transition">
+          Заменить целиком
+        </button>
+        <button type="button" onclick="copyFromDonorChar('append')" class="py-2 px-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 text-xs font-medium transition">
+          Добавить поверх
+        </button>
+        <button type="button" onclick="copyFromDonorChar('stencil')" class="py-2 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-medium transition">
+          Как трафарет
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. Холст и панель инструментов -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-3 sm:p-4 space-y-3">
+      <!-- Верхняя панель действий холста -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="editorUndo()" title="Отменить" class="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-gray-200 text-xs border border-surface-700">↩ Отм</button>
+          <button type="button" onclick="editorRedo()" title="Повторить" class="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-gray-200 text-xs border border-surface-700">↪ Повт</button>
+          <button type="button" onclick="editorResetOriginal()" title="К оригиналу" class="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-amber-300 text-xs border border-surface-700">↺ Ориг</button>
+          <button type="button" onclick="editorClearCanvas()" title="Очистить" class="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-rose-300 text-xs border border-surface-700">🗑 Очист</button>
+        </div>
+        <div class="flex items-center gap-1">
+          <button type="button" onclick="editorZoom(1.2)" class="w-8 h-8 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-sm font-bold border border-surface-700">+</button>
+          <button type="button" onclick="editorZoom(1/1.2)" class="w-8 h-8 rounded-lg bg-surface-800 hover:bg-surface-700 text-white text-sm font-bold border border-surface-700">−</button>
+          <button type="button" onclick="editorFitView()" class="px-2.5 h-8 rounded-lg bg-surface-800 hover:bg-surface-700 text-gray-200 text-xs border border-surface-700">Вписать</button>
+        </div>
+      </div>
+
+      <!-- Панель инструментов -->
+      <div class="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+        <button type="button" data-tool="select" onclick="setEditorTool('select')" class="tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
+          <span class="text-sm">👆</span><span>Выбор</span>
+        </button>
+        <button type="button" data-tool="nodes" onclick="setEditorTool('nodes')" class="tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-surface-950 text-gray-300 border-surface-800">
+          <span class="text-sm">📍</span><span>Точки</span>
+        </button>
+        <button type="button" data-tool="brush" onclick="setEditorTool('brush')" class="tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-surface-950 text-gray-300 border-surface-800">
+          <span class="text-sm">🖌️</span><span>Кисть</span>
+        </button>
+        <button type="button" data-tool="pen" onclick="setEditorTool('pen')" class="tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-surface-950 text-gray-300 border-surface-800">
+          <span class="text-sm">✒️</span><span>Перо</span>
+        </button>
+        <button type="button" data-tool="contour_eraser" onclick="setEditorTool('contour_eraser')" class="tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-surface-950 text-gray-300 border-surface-800">
+          <span class="text-sm">✂️</span><span>Ласт. конт.</span>
+        </button>
+        <button type="button" data-tool="point_eraser" onclick="setEditorTool('point_eraser')" class="tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-surface-950 text-gray-300 border-surface-800">
+          <span class="text-sm">🧽</span><span>Ласт. точ.</span>
+        </button>
+        <button type="button" data-tool="pan" onclick="setEditorTool('pan')" class="tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-surface-950 text-gray-300 border-surface-800">
+          <span class="text-sm">✋</span><span>Рука</span>
+        </button>
+      </div>
+
+      <!-- Контекстные настройки активного инструмента -->
+      <div id="tool-options-brush" class="hidden bg-surface-950/80 border border-surface-800 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]"><span class="text-gray-400">Толщина кисти</span><span id="brush-size-val" class="font-mono text-emerald-400">45</span></div>
+          <input id="brush-size" type="range" min="10" max="140" value="45" oninput="document.getElementById('brush-size-val').textContent=this.value" class="w-full" />
+        </div>
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]"><span class="text-gray-400">Угол пера (°)</span><span id="brush-angle-val" class="font-mono text-emerald-400">35°</span></div>
+          <input id="brush-angle" type="range" min="0" max="180" value="35" oninput="document.getElementById('brush-angle-val').textContent=this.value+'°'" class="w-full" />
+        </div>
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]"><span class="text-gray-400">Сглаживание</span><span id="brush-smooth-val" class="font-mono text-emerald-400">20</span></div>
+          <input id="brush-smooth" type="range" min="6" max="50" value="20" oninput="document.getElementById('brush-smooth-val').textContent=this.value" class="w-full" />
+        </div>
+      </div>
+
+      <div id="tool-options-pen" class="hidden bg-surface-950/80 border border-surface-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+        <span class="text-xs text-gray-300">Тапайте по холсту для расстановки вершин</span>
+        <div class="flex gap-1.5">
+          <button type="button" onclick="finishPenContour()" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-surface-950 font-semibold text-xs">Замкнуть контур</button>
+          <button type="button" onclick="cancelPenContour()" class="px-2.5 py-1.5 rounded-lg bg-surface-800 text-gray-300 text-xs">Отмена</button>
+        </div>
+      </div>
+
+      <div id="tool-options-nodes" class="hidden bg-surface-950/80 border border-surface-800 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs text-gray-300">Режим точек:</span>
+        <div class="flex gap-1.5">
+          <button type="button" id="node-mode-move" onclick="setNodeSubMode('move')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Двигать</button>
+          <button type="button" id="node-mode-add" onclick="setNodeSubMode('add')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-surface-800 text-gray-300 border border-surface-700">+ Добавить</button>
+          <button type="button" id="node-mode-del" onclick="setNodeSubMode('delete')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-surface-800 text-gray-300 border border-surface-700">✕ Удалить</button>
+        </div>
+      </div>
+
+      <!-- Холст -->
+      <div id="canvas-wrapper" class="relative w-full h-[360px] sm:h-[420px] bg-[#0b0e14] rounded-xl border border-surface-700 overflow-hidden">
+        <canvas id="glyph-canvas" class="w-full h-full block"></canvas>
+      </div>
+
+      <!-- Режим отображения + Ширина буквы -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div class="flex rounded-lg overflow-hidden border border-surface-700 text-[11px]">
+          <button type="button" id="disp-fill" onclick="setDisplayMode('fill')" class="px-2.5 py-1.5 bg-surface-950 text-gray-400">Заливка</button>
+          <button type="button" id="disp-outline" onclick="setDisplayMode('outline')" class="px-2.5 py-1.5 bg-surface-950 text-gray-400">Контуры</button>
+          <button type="button" id="disp-both" onclick="setDisplayMode('both')" class="px-2.5 py-1.5 bg-emerald-500/20 text-emerald-300 font-medium">Оба</button>
+        </div>
+        <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+          <input id="editor-grid-toggle" type="checkbox" checked onchange="renderEditorCanvas()" class="accent-emerald-500" />
+          Сетка
+        </label>
+        <div class="flex items-center gap-2 flex-1 min-w-[170px]">
+          <span class="text-[11px] text-gray-400 shrink-0">Ширина:</span>
+          <input id="editor-adv-slider" type="range" min="100" max="2500" step="10" value="600" oninput="onAdvanceWidthChange(this.value)" class="w-full" />
+          <span id="editor-adv-val" class="text-[11px] font-mono text-emerald-400 w-10 text-right">600</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Панель трансформации выделенного контура -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold text-white">🎛️ Трансформация контура</h3>
+        <div class="flex items-center gap-1.5">
+          <span id="selected-contour-label" class="text-[11px] text-gray-400">Не выбран</span>
+          <button type="button" onclick="selectAllContours()" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-emerald-300 text-[11px] border border-surface-700">Все контуры</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <!-- Сдвиг -->
+        <div class="bg-surface-950/70 border border-surface-800 rounded-xl p-2 space-y-1.5 text-center">
+          <span class="text-[10px] text-gray-400 block">Сдвиг (X / Y)</span>
+          <div class="grid grid-cols-4 gap-1">
+            <button type="button" onclick="transformSelected('move', -25, 0)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">←</button>
+            <button type="button" onclick="transformSelected('move', 0, 25)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">↑</button>
+            <button type="button" onclick="transformSelected('move', 0, -25)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">↓</button>
+            <button type="button" onclick="transformSelected('move', 25, 0)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">→</button>
+          </div>
+        </div>
+        <!-- Масштаб -->
+        <div class="bg-surface-950/70 border border-surface-800 rounded-xl p-2 space-y-1.5 text-center">
+          <span class="text-[10px] text-gray-400 block">Масштаб</span>
+          <div class="grid grid-cols-4 gap-1">
+            <button type="button" onclick="transformSelected('scale', 1.08, 1.08)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">+</button>
+            <button type="button" onclick="transformSelected('scale', 0.92, 0.92)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">−</button>
+            <button type="button" onclick="transformSelected('scale', 1.08, 1)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-[10px]">↔</button>
+            <button type="button" onclick="transformSelected('scale', 1, 1.08)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-[10px]">↕</button>
+          </div>
+        </div>
+        <!-- Поворот и наклон -->
+        <div class="bg-surface-950/70 border border-surface-800 rounded-xl p-2 space-y-1.5 text-center">
+          <span class="text-[10px] text-gray-400 block">Поворот / Курсив</span>
+          <div class="grid grid-cols-4 gap-1">
+            <button type="button" onclick="transformSelected('rotate', 5)" title="Повернуть влево" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">⟲</button>
+            <button type="button" onclick="transformSelected('rotate', -5)" title="Повернуть вправо" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">⟳</button>
+            <button type="button" onclick="transformSelected('skew', -0.08)" title="Наклон влево" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs italic">\</button>
+            <button type="button" onclick="transformSelected('skew', 0.08)" title="Наклон вправо (курсив)" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs italic">/</button>
+          </div>
+        </div>
+        <!-- Отразить -->
+        <div class="bg-surface-950/70 border border-surface-800 rounded-xl p-2 space-y-1.5 text-center">
+          <span class="text-[10px] text-gray-400 block">Отразить</span>
+          <div class="grid grid-cols-2 gap-1">
+            <button type="button" onclick="transformSelected('flipH')" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">⇄ Гор.</button>
+            <button type="button" onclick="transformSelected('flipV')" class="py-1.5 rounded bg-surface-800 hover:bg-surface-700 text-xs">⇅ Верт.</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Операции над контуром -->
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="invertSelectedContour()" class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-gray-200 text-xs border border-surface-700">🌗 Заливка / Вырез</button>
+        <button type="button" onclick="duplicateSelectedContour()" class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-gray-200 text-xs border border-surface-700">📄 Дублировать</button>
+        <button type="button" onclick="saveSelectedToMyElements()" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs border border-amber-500/30">⭐ В мои элементы</button>
+        <button type="button" onclick="deleteSelectedContour()" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs border border-rose-500/30">🗑 Удалить контур</button>
+      </div>
+    </section>
+
+    <!-- 5. Каталог основных элементов -->
+    <section class="bg-surface-900 border border-surface-800 rounded-2xl p-4 space-y-3">
+      <h3 class="text-sm font-semibold text-white">🧱 Каталог элементов (тап — добавить на холст)</h3>
+      <div class="flex flex-wrap gap-1.5" id="catalog-tabs">
+        <button type="button" onclick="setCatalogCategory('strokes')" data-cat="strokes" class="cat-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Штрихи</button>
+        <button type="button" onclick="setCatalogCategory('calligraphy')" data-cat="calligraphy" class="cat-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-950 text-gray-400 border border-surface-800">Каллиграфия</button>
+        <button type="button" onclick="setCatalogCategory('diacritics')" data-cat="diacritics" class="cat-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-950 text-gray-400 border border-surface-800">Диакритика</button>
+        <button type="button" onclick="setCatalogCategory('geometry')" data-cat="geometry" class="cat-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-950 text-gray-400 border border-surface-800">Геометрия</button>
+        <button type="button" onclick="setCatalogCategory('mine')" data-cat="mine" class="cat-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-950 text-gray-400 border border-surface-800">⭐ Мои элементы</button>
+      </div>
+      <div id="catalog-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2"></div>
+    </section>
+
+    <!-- 6. Применить изменения к букве -->
+    <div class="sticky bottom-3 z-20">
+      <button type="button" onclick="applyEditedGlyph()" class="w-full py-3.5 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-surface-950 font-bold text-sm transition shadow-xl shadow-emerald-500/25 flex items-center justify-center gap-2">
+        <span>✅</span> Применить изменения к букве
+      </button>
+    </div>
+
+  </main>
+
   <script>
     // =========================================================================
     // СОСТОЯНИЕ ПРИЛОЖЕНИЯ
@@ -408,6 +678,41 @@ English: The quick brown fox jumps 0123456789
       resultBytes: null,
       resultFileName: 'MyCustomFont.ttf',
       resultPreviewFamily: null,
+      editedGlyphs: {}, // { [cp]: { char, cp, contours, advanceWidth, unitsPerEm, ascender, descender } }
+    };
+
+    // Состояние редактора букв
+    const editor = {
+      fontId: null,
+      char: 'Г',
+      cp: 0x0413,
+      unitsPerEm: 1000,
+      ascender: 800,
+      descender: -200,
+      advanceWidth: 600,
+      contours: [], // [ [ {x, y, on}, ... ], ... ]
+      originalSnapshot: null,
+      stencilContours: null,
+      selectedContours: new Set(), // индексы выделенных контуров
+      selectedNode: null, // { cIdx, pIdx }
+      hoveredContour: -1,
+      tool: 'select', // select | nodes | brush | pen | contour_eraser | point_eraser | pan
+      nodeSubMode: 'move', // move | add | delete
+      displayMode: 'both', // fill | outline | both
+      zoom: 0.32,
+      panX: 80,
+      panY: 290,
+      undoStack: [],
+      redoStack: [],
+      // Временное состояние взаимодействия
+      isPointerDown: false,
+      dragStartFont: null,
+      dragStartScreen: null,
+      dragStartPan: null,
+      brushPoints: [],
+      penPoints: [],
+      catalogCategory: 'strokes',
+      myElements: [],
     };
 
     let fontIdCounter = 1;
@@ -508,6 +813,7 @@ English: The quick brown fox jumps 0123456789
       initPyodideEngine();
       setupDropZone();
       refreshSelects();
+      initGlyphEditor();
     });
 
     // =========================================================================
@@ -773,13 +1079,24 @@ English: The quick brown fox jumps 0123456789
         }
       }
       renderDonorSwatches();
-    }
 
-    function onBaseFontChange() {
-      const baseId = document.getElementById('base-font-select').value;
-      const baseFont = state.fonts.find(f => f.id === baseId);
-      if (baseFont) {
-        document.getElementById('output-font-name').value = baseFont.name + ' Custom';
+      // Обновляем селекты редактора букв
+      const edFontSel = document.getElementById('editor-font-select');
+      const donorCopySel = document.getElementById('donor-copy-font');
+      if (edFontSel && donorCopySel) {
+        const prevEd = edFontSel.value;
+        const prevCopy = donorCopySel.value;
+        if (!state.fonts.length) {
+          edFontSel.innerHTML = '<option value="">— Сначала загрузите шрифт —</option>';
+          donorCopySel.innerHTML = '<option value="">— Шрифт-донор —</option>';
+        } else {
+          const opts = state.fonts.map(f => `<option value="${f.id}">${escapeHtml(f.fileName)}</option>`).join('');
+          edFontSel.innerHTML = opts;
+          donorCopySel.innerHTML = opts;
+          const textFont = state.fonts.find(f => !f.info.hasCBDT && !f.info.hasSbix) || state.fonts[0];
+          edFontSel.value = state.fonts.some(f => f.id === prevEd) ? prevEd : textFont.id;
+          donorCopySel.value = state.fonts.some(f => f.id === prevCopy) ? prevCopy : textFont.id;
+        }
       }
     }
 
@@ -974,6 +1291,11 @@ English: The quick brown fox jumps 0123456789
           output_name: (document.getElementById('output-font-name').value.trim() || 'MyCustomFont'),
           scale: parseFloat(document.getElementById('tune-scale').value) || 1.0,
           y_offset: parseInt(document.getElementById('tune-yoffset').value, 10) || 0,
+          align_metrics: document.getElementById('tune-align-metrics').checked,
+          color: colorConfig,
+          edited_glyphs: state.editedGlyphs,
+        };
+
         // Пробрасываем логгер и прогресс в Python
         window.__pyLog = (msg) => appendLog(msg);
         window.__pyProgress = (pct, label) => setBuildProgress(pct, label);
@@ -1072,14 +1394,1147 @@ English: The quick brown fox jumps 0123456789
     }
 
     // =========================================================================
+    // ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК И БАЗОВЫЙ РЕДАКТОР БУКВ
+    // =========================================================================
+    function switchMainTab(tab) {
+      const isBuilder = tab === 'builder';
+      document.getElementById('view-builder').classList.toggle('hidden', !isBuilder);
+      document.getElementById('view-editor').classList.toggle('hidden', isBuilder);
+
+      const btnB = document.getElementById('main-tab-builder');
+      const btnE = document.getElementById('main-tab-editor');
+      const activeCls = 'py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-center gap-1.5';
+      const inactiveCls = 'py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-gray-400 hover:text-gray-200 border border-transparent flex items-center justify-center gap-1.5';
+      btnB.className = isBuilder ? activeCls : inactiveCls;
+      btnE.className = isBuilder ? inactiveCls : activeCls;
+
+      if (!isBuilder) {
+        resizeEditorCanvas();
+        if (!editor.contours.length && state.fonts.length && state.pyodideReady) {
+          loadGlyphToEditor(true);
+        } else {
+          renderEditorCanvas();
+        }
+      }
+    }
+
+    function initGlyphEditor() {
+      // Загружаем сохранённые пользовательские элементы из localStorage
+      try {
+        const saved = localStorage.getItem('fontforge_mini_my_elements');
+        if (saved) editor.myElements = JSON.parse(saved);
+      } catch (_) {}
+
+      buildCharPickerGrid();
+      renderCatalog();
+
+      const canvas = document.getElementById('glyph-canvas');
+      canvas.addEventListener('pointerdown', onCanvasPointerDown);
+      canvas.addEventListener('pointermove', onCanvasPointerMove);
+      canvas.addEventListener('pointerup', onCanvasPointerUp);
+      canvas.addEventListener('pointercancel', onCanvasPointerUp);
+      window.addEventListener('resize', resizeEditorCanvas);
+      resizeEditorCanvas();
+    }
+
+    function buildCharPickerGrid() {
+      const groups = [
+        { title: 'Кириллица (Заглавные)', chars: 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ' },
+        { title: 'Кириллица (Строчные)', chars: 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя' },
+        { title: 'Латиница', chars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' },
+        { title: 'Цифры и знаки', chars: '0123456789.,!?:;-—()₽€$@#%&' },
+      ];
+      const grid = document.getElementById('char-picker-grid');
+      grid.innerHTML = groups.map(g => `
+        <div>
+          <div class="text-[10px] text-gray-500 mb-1">${g.title}</div>
+          <div class="flex flex-wrap gap-1">
+            ${Array.from(g.chars).map(ch => `<button type="button" onclick="quickLoadChar('${ch.replace(/'/g, "\\'")}')" class="w-7 h-7 rounded bg-surface-900 hover:bg-emerald-500/20 hover:text-emerald-300 text-xs text-gray-200 border border-surface-800">${escapeHtml(ch)}</button>`).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function quickLoadChar(ch) {
+      document.getElementById('editor-char-input').value = ch;
+      loadGlyphToEditor();
+    }
+
+    async function extractGlyphFromPyodide(fontId, charStr) {
+      if (!state.pyodideReady) throw new Error('Движок Pyodide ещё загружается');
+      const f = state.fonts.find(x => x.id === fontId);
+      if (!f) throw new Error('Шрифт не найден');
+      const cp = charStr.codePointAt(0);
+      const path = `/tmp/ed_${f.id}.font`;
+      state.pyodide.FS.writeFile(path, f.buffer);
+      state.pyodide.globals.set('ED_FONT_PATH', path);
+      state.pyodide.globals.set('ED_CP', cp);
+      const rawJson = await state.pyodide.runPythonAsync(`extract_glyph_json(ED_FONT_PATH, ED_CP)`);
+      try { state.pyodide.FS.unlink(path); } catch (_) {}
+      return JSON.parse(rawJson);
+    }
+
+    async function loadGlyphToEditor(silent = false) {
+      const fontId = document.getElementById('editor-font-select').value;
+      const charVal = document.getElementById('editor-char-input').value;
+      if (!fontId) {
+        if (!silent) showToast('Сначала загрузите шрифт на вкладке «Сборка и шрифты»', 'warn');
+        return;
+      }
+      if (!charVal) {
+        if (!silent) showToast('Введите один символ', 'warn');
+        return;
+      }
+      const cp = charVal.codePointAt(0);
+      const ch = String.fromCodePoint(cp);
+
+      try {
+        const data = await extractGlyphFromPyodide(fontId, ch);
+        editor.fontId = fontId;
+        editor.char = ch;
+        editor.cp = cp;
+        editor.unitsPerEm = data.unitsPerEm || 1000;
+        editor.ascender = data.ascender || 800;
+        editor.descender = data.descender || -200;
+
+        // Если символ уже редактировался ранее — загружаем его сохранённую версию
+        const existingEdit = state.editedGlyphs[cp];
+        if (existingEdit) {
+          editor.contours = deepClone(existingEdit.contours);
+          editor.advanceWidth = existingEdit.advanceWidth;
+        } else {
+          editor.contours = deepClone(data.contours || []);
+          editor.advanceWidth = data.advanceWidth || Math.round(editor.unitsPerEm * 0.6);
+        }
+
+        editor.originalSnapshot = {
+          contours: deepClone(data.contours || []),
+          advanceWidth: data.advanceWidth || Math.round(editor.unitsPerEm * 0.6),
+        };
+        editor.selectedContours.clear();
+        editor.selectedNode = null;
+        editor.undoStack = [];
+        editor.redoStack = [];
+        editor.penPoints = [];
+
+        syncAdvanceSlider();
+        updateEditorInfoBar();
+        editorFitView();
+        renderEditorCanvas();
+        if (!silent) showToast(`Загружен глиф «${ch}» (U+${cp.toString(16).toUpperCase().padStart(4, '0')})`, 'success');
+      } catch (err) {
+        console.error(err);
+        if (!silent) showToast('Ошибка загрузки глифа: ' + err.message, 'error');
+      }
+    }
+
+    async function copyFromDonorChar(mode) {
+      const donorFontId = document.getElementById('donor-copy-font').value;
+      const donorChar = document.getElementById('donor-copy-char').value;
+      if (!donorFontId || !donorChar) {
+        showToast('Выберите шрифт-донор и введите символ', 'warn');
+        return;
+      }
+      try {
+        const data = await extractGlyphFromPyodide(donorFontId, donorChar);
+        const scale = editor.unitsPerEm / (data.unitsPerEm || 1000);
+        const scaledContours = (data.contours || []).map(c =>
+          c.map(pt => ({ x: Math.round(pt.x * scale), y: Math.round(pt.y * scale), on: pt.on }))
+        );
+
+        if (mode === 'stencil') {
+          editor.stencilContours = scaledContours;
+          document.getElementById('btn-clear-stencil').classList.remove('hidden');
+          renderEditorCanvas();
+          showToast(`Трафарет «${donorChar}» установлен`, 'info');
+          return;
+        }
+
+        pushUndo();
+        if (mode === 'replace') {
+          editor.contours = scaledContours;
+          if (document.getElementById('copy-width-checkbox').checked && data.advanceWidth) {
+            editor.advanceWidth = Math.round(data.advanceWidth * scale);
+            syncAdvanceSlider();
+          }
+          editor.selectedContours = new Set(editor.contours.map((_, i) => i));
+          showToast(`Дизайн заменён на «${donorChar}»`, 'success');
+        } else if (mode === 'append') {
+          const startIdx = editor.contours.length;
+          editor.contours.push(...scaledContours);
+          editor.selectedContours = new Set(scaledContours.map((_, i) => startIdx + i));
+          showToast(`Контуры «${donorChar}» добавлены поверх`, 'success');
+        }
+        updateEditorInfoBar();
+        renderEditorCanvas();
+      } catch (err) {
+        showToast('Ошибка копирования: ' + err.message, 'error');
+      }
+    }
+
+    function clearStencil() {
+      editor.stencilContours = null;
+      document.getElementById('btn-clear-stencil').classList.add('hidden');
+      renderEditorCanvas();
+    }
+
+    // =========================================================================
+    // UNDO / REDO И УТИЛИТЫ КОНТУРОВ
+    // =========================================================================
+    function deepClone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+    function pushUndo() {
+      editor.undoStack.push({
+        contours: deepClone(editor.contours),
+        advanceWidth: editor.advanceWidth,
+      });
+      if (editor.undoStack.length > 30) editor.undoStack.shift();
+      editor.redoStack = [];
+    }
+
+    function editorUndo() {
+      if (!editor.undoStack.length) return;
+      editor.redoStack.push({ contours: deepClone(editor.contours), advanceWidth: editor.advanceWidth });
+      const prev = editor.undoStack.pop();
+      editor.contours = prev.contours;
+      editor.advanceWidth = prev.advanceWidth;
+      editor.selectedContours.clear();
+      syncAdvanceSlider();
+      updateEditorInfoBar();
+      renderEditorCanvas();
+    }
+
+    function editorRedo() {
+      if (!editor.redoStack.length) return;
+      editor.undoStack.push({ contours: deepClone(editor.contours), advanceWidth: editor.advanceWidth });
+      const next = editor.redoStack.pop();
+      editor.contours = next.contours;
+      editor.advanceWidth = next.advanceWidth;
+      editor.selectedContours.clear();
+      syncAdvanceSlider();
+      updateEditorInfoBar();
+      renderEditorCanvas();
+    }
+
+    function editorResetOriginal() {
+      if (!editor.originalSnapshot) return;
+      pushUndo();
+      editor.contours = deepClone(editor.originalSnapshot.contours);
+      editor.advanceWidth = editor.originalSnapshot.advanceWidth;
+      editor.selectedContours.clear();
+      syncAdvanceSlider();
+      updateEditorInfoBar();
+      renderEditorCanvas();
+      showToast('Сброшено к оригиналу', 'info');
+    }
+
+    function editorClearCanvas() {
+      pushUndo();
+      editor.contours = [];
+      editor.selectedContours.clear();
+      editor.penPoints = [];
+      updateEditorInfoBar();
+      renderEditorCanvas();
+    }
+
+    function syncAdvanceSlider() {
+      const sl = document.getElementById('editor-adv-slider');
+      sl.max = Math.max(2500, Math.round(editor.unitsPerEm * 2));
+      sl.value = editor.advanceWidth;
+      document.getElementById('editor-adv-val').textContent = editor.advanceWidth;
+    }
+
+    function onAdvanceWidthChange(val) {
+      editor.advanceWidth = parseInt(val, 10) || 500;
+      document.getElementById('editor-adv-val').textContent = editor.advanceWidth;
+      renderEditorCanvas();
+    }
+
+    function updateEditorInfoBar() {
+      const info = document.getElementById('editor-glyph-info');
+      info.textContent = `«${editor.char}» U+${editor.cp.toString(16).toUpperCase().padStart(4, '0')} • контуров: ${editor.contours.length}`;
+      const selLbl = document.getElementById('selected-contour-label');
+      if (editor.selectedContours.size === 0) {
+        selLbl.textContent = 'Не выбран';
+      } else if (editor.selectedContours.size === editor.contours.length) {
+        selLbl.textContent = `Все (${editor.contours.length})`;
+      } else {
+        selLbl.textContent = `Выбрано: ${editor.selectedContours.size}`;
+      }
+    }
+
+    // =========================================================================
+    // ИНСТРУМЕНТЫ И РЕНДЕР ХОЛСТА
+    // =========================================================================
+    function setEditorTool(tool) {
+      editor.tool = tool;
+      editor.penPoints = [];
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        const active = btn.dataset.tool === tool;
+        btn.className = active
+          ? 'tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+          : 'tool-btn py-2 px-1 rounded-xl text-[11px] font-medium border flex flex-col items-center gap-0.5 transition bg-surface-950 text-gray-300 border-surface-800';
+      });
+      document.getElementById('tool-options-brush').classList.toggle('hidden', tool !== 'brush');
+      document.getElementById('tool-options-pen').classList.toggle('hidden', tool !== 'pen');
+      document.getElementById('tool-options-nodes').classList.toggle('hidden', tool !== 'nodes');
+      renderEditorCanvas();
+    }
+
+    function setNodeSubMode(mode) {
+      editor.nodeSubMode = mode;
+      ['move', 'add', 'delete'].forEach(m => {
+        const b = document.getElementById('node-mode-' + (m === 'delete' ? 'del' : m));
+        b.className = m === mode
+          ? 'px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+          : 'px-2.5 py-1 rounded-lg text-xs font-medium bg-surface-800 text-gray-300 border border-surface-700';
+      });
+    }
+
+    function setDisplayMode(mode) {
+      editor.displayMode = mode;
+      ['fill', 'outline', 'both'].forEach(m => {
+        const b = document.getElementById('disp-' + m);
+        b.className = m === mode
+          ? 'px-2.5 py-1.5 bg-emerald-500/20 text-emerald-300 font-medium'
+          : 'px-2.5 py-1.5 bg-surface-950 text-gray-400';
+      });
+      renderEditorCanvas();
+    }
+
+    function resizeEditorCanvas() {
+      const wrap = document.getElementById('canvas-wrapper');
+      const canvas = document.getElementById('glyph-canvas');
+      if (!wrap || !canvas) return;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width === 0) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      renderEditorCanvas();
+    }
+
+    function editorFitView() {
+      const wrap = document.getElementById('canvas-wrapper');
+      const w = wrap.clientWidth || 340;
+      const h = wrap.clientHeight || 360;
+      const totalH = (editor.ascender - editor.descender) || editor.unitsPerEm;
+      editor.zoom = Math.min((h * 0.72) / totalH, (w * 0.72) / Math.max(editor.advanceWidth, editor.unitsPerEm * 0.6));
+      editor.panX = (w - editor.advanceWidth * editor.zoom) / 2;
+      editor.panY = h * 0.5 + ((editor.ascender + editor.descender) / 2) * editor.zoom;
+      renderEditorCanvas();
+    }
+
+    function editorZoom(factor) {
+      const wrap = document.getElementById('canvas-wrapper');
+      const cx = (wrap.clientWidth || 340) / 2;
+      const cy = (wrap.clientHeight || 360) / 2;
+      const oldZoom = editor.zoom;
+      editor.zoom = Math.max(0.05, Math.min(3.0, editor.zoom * factor));
+      editor.panX = cx - (cx - editor.panX) * (editor.zoom / oldZoom);
+      editor.panY = cy - (cy - editor.panY) * (editor.zoom / oldZoom);
+      renderEditorCanvas();
+    }
+
+    function fontToScreen(x, y) {
+      return { x: editor.panX + x * editor.zoom, y: editor.panY - y * editor.zoom };
+    }
+
+    function screenToFont(sx, sy) {
+      return { x: (sx - editor.panX) / editor.zoom, y: (editor.panY - sy) / editor.zoom };
+    }
+
+    // Отрисовка квадратичного TrueType-контура на Canvas2D
+    function traceContourPath(ctx, contour) {
+      const n = contour.length;
+      if (n < 2) return;
+
+      // Находим стартовую точку на кривой
+      let startPt;
+      let startIdx = 0;
+      if (contour[0].on) {
+        startPt = fontToScreen(contour[0].x, contour[0].y);
+        startIdx = 1;
+      } else if (contour[n - 1].on) {
+        startPt = fontToScreen(contour[n - 1].x, contour[n - 1].y);
+        startIdx = 0;
+      } else {
+        const mx = (contour[n - 1].x + contour[0].x) / 2;
+        const my = (contour[n - 1].y + contour[0].y) / 2;
+        startPt = fontToScreen(mx, my);
+        startIdx = 0;
+      }
+      ctx.moveTo(startPt.x, startPt.y);
+
+      for (let step = 0; step < n; step++) {
+        const i = (startIdx + step) % n;
+        const curr = contour[i];
+        const next = contour[(i + 1) % n];
+        if (curr.on) {
+          const p = fontToScreen(curr.x, curr.y);
+          ctx.lineTo(p.x, p.y);
+        } else {
+          const cp = fontToScreen(curr.x, curr.y);
+          if (next.on) {
+            const np = fontToScreen(next.x, next.y);
+            ctx.quadraticCurveTo(cp.x, cp.y, np.x, np.y);
+            step++;
+          } else {
+            const mp = fontToScreen((curr.x + next.x) / 2, (curr.y + next.y) / 2);
+            ctx.quadraticCurveTo(cp.x, cp.y, mp.x, mp.y);
+          }
+        }
+      }
+      ctx.closePath();
+    }
+
+    function renderEditorCanvas() {
+      const canvas = document.getElementById('glyph-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. Сетка
+      if (document.getElementById('editor-grid-toggle')?.checked) {
+        const step = editor.unitsPerEm >= 1500 ? 200 : 100;
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+        ctx.lineWidth = 1;
+        const minF = screenToFont(0, h);
+        const maxF = screenToFont(w, 0);
+        const startX = Math.floor(minF.x / step) * step;
+        const startY = Math.floor(minF.y / step) * step;
+        ctx.beginPath();
+        for (let gx = startX; gx <= maxF.x; gx += step) {
+          const sx = fontToScreen(gx, 0).x;
+          ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+        }
+        for (let gy = startY; gy <= maxF.y; gy += step) {
+          const sy = fontToScreen(0, gy).y;
+          ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+        }
+        ctx.stroke();
+      }
+
+      // 2. Типографские направляющие
+      const yBase = fontToScreen(0, 0).y;
+      const yAsc = fontToScreen(0, editor.ascender).y;
+      const yDesc = fontToScreen(0, editor.descender).y;
+      const xZero = fontToScreen(0, 0).x;
+      const xAdv = fontToScreen(editor.advanceWidth, 0).x;
+
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      // Ascender & Descender
+      ctx.strokeStyle = 'rgba(96, 165, 250, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(0, yAsc); ctx.lineTo(w, yAsc);
+      ctx.moveTo(0, yDesc); ctx.lineTo(w, yDesc);
+      ctx.stroke();
+
+      // Advance width boundaries
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(xZero, 0); ctx.lineTo(xZero, h);
+      ctx.moveTo(xAdv, 0); ctx.lineTo(xAdv, h);
+      ctx.stroke();
+
+      // Baseline
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(0, yBase); ctx.lineTo(w, yBase);
+      ctx.stroke();
+
+      // Подписи направляющих
+      ctx.font = '10px Inter, sans-serif';
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.7)';
+      ctx.fillText('Baseline', 6, yBase - 4);
+      ctx.fillStyle = 'rgba(96, 165, 250, 0.6)';
+      ctx.fillText('Asc', 6, yAsc - 4);
+
+      // 3. Трафарет (если задан)
+      if (editor.stencilContours && editor.stencilContours.length) {
+        ctx.beginPath();
+        editor.stencilContours.forEach(c => traceContourPath(ctx, c));
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+        ctx.fill('nonzero');
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.4)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // 4. Основная заливка глифа
+      if (editor.displayMode === 'fill' || editor.displayMode === 'both') {
+        if (editor.contours.length) {
+          ctx.beginPath();
+          editor.contours.forEach(c => traceContourPath(ctx, c));
+          ctx.fillStyle = editor.displayMode === 'fill' ? 'rgba(243, 244, 246, 0.95)' : 'rgba(243, 244, 246, 0.32)';
+          ctx.fill('nonzero');
+        }
+      }
+
+      // 5. Обводка контуров
+      if (editor.displayMode === 'outline' || editor.displayMode === 'both') {
+        editor.contours.forEach((c, idx) => {
+          ctx.beginPath();
+          traceContourPath(ctx, c);
+          const isEraserHover = editor.tool === 'contour_eraser' && editor.hoveredContour === idx;
+          const isSelected = editor.selectedContours.has(idx);
+          ctx.strokeStyle = isEraserHover ? '#fb7185' : (isSelected ? '#34d399' : '#94a3b8');
+          ctx.lineWidth = (isSelected || isEraserHover) ? 2.2 : 1.2;
+          ctx.stroke();
+        });
+      }
+
+      // 6. Опорные точки (в режиме Точки или Ластик точек)
+      if (editor.tool === 'nodes' || editor.tool === 'point_eraser') {
+        editor.contours.forEach((c, cIdx) => {
+          c.forEach((pt, pIdx) => {
+            const sp = fontToScreen(pt.x, pt.y);
+            const isSel = editor.selectedNode && editor.selectedNode.cIdx === cIdx && editor.selectedNode.pIdx === pIdx;
+            ctx.beginPath();
+            if (pt.on) {
+              ctx.rect(sp.x - 4, sp.y - 4, 8, 8);
+              ctx.fillStyle = isSel ? '#34d399' : '#f8fafc';
+            } else {
+              ctx.arc(sp.x, sp.y, 3.5, 0, Math.PI * 2);
+              ctx.fillStyle = isSel ? '#fbbf24' : '#60a5fa';
+            }
+            ctx.fill();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          });
+        });
+      }
+
+      // 7. Предпросмотр мазка кисти
+      if (editor.tool === 'brush' && editor.brushPoints.length > 1) {
+        ctx.beginPath();
+        const p0 = fontToScreen(editor.brushPoints[0].x, editor.brushPoints[0].y);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < editor.brushPoints.length; i++) {
+          const pi = fontToScreen(editor.brushPoints[i].x, editor.brushPoints[i].y);
+          ctx.lineTo(pi.x, pi.y);
+        }
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = Math.max(2, (parseInt(document.getElementById('brush-size').value, 10) || 40) * editor.zoom);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+
+      // 8. Предпросмотр пера по точкам
+      if (editor.tool === 'pen' && editor.penPoints.length) {
+        ctx.beginPath();
+        editor.penPoints.forEach((pt, i) => {
+          const sp = fontToScreen(pt.x, pt.y);
+          if (i === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        });
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        editor.penPoints.forEach(pt => {
+          const sp = fontToScreen(pt.x, pt.y);
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#34d399';
+          ctx.fill();
+        });
+      }
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // ОБРАБОТКА ТАЧА / МЫШИ НА ХОЛСТЕ
+    // =========================================================================
+    function getPointerPos(e) {
+      const rect = document.getElementById('glyph-canvas').getBoundingClientRect();
+      return { sx: e.clientX - rect.left, sy: e.clientY - rect.top };
+    }
+
+    function hitTestContour(fx, fy) {
+      // Сначала проверяем попадание внутрь полигона (ray casting)
+      for (let i = editor.contours.length - 1; i >= 0; i--) {
+        const c = editor.contours[i];
+        let inside = false;
+        for (let j = 0, k = c.length - 1; j < c.length; k = j++) {
+          const xi = c[j].x, yi = c[j].y, xk = c[k].x, yk = c[k].y;
+          const intersect = ((yi > fy) !== (yk > fy)) && (fx < (xk - xi) * (fy - yi) / ((yk - yi) || 1e-6) + xi);
+          if (intersect) inside = !inside;
+        }
+        if (inside) return i;
+      }
+      // Иначе ищем ближайшую точку контура в радиусе 18px
+      const tol = 18 / editor.zoom;
+      let best = -1, bestD = tol * tol;
+      for (let i = 0; i < editor.contours.length; i++) {
+        for (const pt of editor.contours[i]) {
+          const d = (pt.x - fx) ** 2 + (pt.y - fy) ** 2;
+          if (d < bestD) { bestD = d; best = i; }
+        }
+      }
+      return best;
+    }
+
+    function hitTestNode(sx, sy) {
+      let best = null, bestD = 18 * 18;
+      editor.contours.forEach((c, cIdx) => {
+        c.forEach((pt, pIdx) => {
+          const sp = fontToScreen(pt.x, pt.y);
+          const d = (sp.x - sx) ** 2 + (sp.y - sy) ** 2;
+          if (d < bestD) { bestD = d; best = { cIdx, pIdx }; }
+        });
+      });
+      return best;
+    }
+
+    function onCanvasPointerDown(e) {
+      const canvas = document.getElementById('glyph-canvas');
+      canvas.setPointerCapture(e.pointerId);
+      const { sx, sy } = getPointerPos(e);
+      const fp = screenToFont(sx, sy);
+      editor.isPointerDown = true;
+      editor.dragStartScreen = { sx, sy };
+      editor.dragStartFont = fp;
+      editor.dragStartPan = { x: editor.panX, y: editor.panY };
+
+      if (editor.tool === 'select') {
+        const hit = hitTestContour(fp.x, fp.y);
+        if (hit !== -1) {
+          if (!editor.selectedContours.has(hit)) {
+            editor.selectedContours = new Set([hit]);
+          }
+          pushUndo();
+        } else {
+          editor.selectedContours.clear();
+        }
+        updateEditorInfoBar();
+        renderEditorCanvas();
+      } else if (editor.tool === 'contour_eraser') {
+        const hit = hitTestContour(fp.x, fp.y);
+        if (hit !== -1) {
+          pushUndo();
+          editor.contours.splice(hit, 1);
+          editor.selectedContours.clear();
+          editor.hoveredContour = -1;
+          updateEditorInfoBar();
+          renderEditorCanvas();
+          showToast('Контур удалён', 'info');
+        }
+      } else if (editor.tool === 'nodes') {
+        const node = hitTestNode(sx, sy);
+        if (editor.nodeSubMode === 'delete' && node) {
+          pushUndo();
+          const c = editor.contours[node.cIdx];
+          c.splice(node.pIdx, 1);
+          if (c.length < 3) editor.contours.splice(node.cIdx, 1);
+          editor.selectedNode = null;
+          updateEditorInfoBar();
+          renderEditorCanvas();
+        } else if (editor.nodeSubMode === 'add') {
+          addNodeNearestSegment(fp.x, fp.y);
+        } else if (node) {
+          pushUndo();
+          editor.selectedNode = node;
+          renderEditorCanvas();
+        }
+      } else if (editor.tool === 'brush') {
+        editor.brushPoints = [fp];
+        renderEditorCanvas();
+      } else if (editor.tool === 'pen') {
+        editor.penPoints.push({ x: Math.round(fp.x), y: Math.round(fp.y), on: true });
+        renderEditorCanvas();
+      } else if (editor.tool === 'point_eraser') {
+        pushUndo();
+        erasePointsNear(sx, sy);
+      }
+    }
+
+    function onCanvasPointerMove(e) {
+      const { sx, sy } = getPointerPos(e);
+      const fp = screenToFont(sx, sy);
+
+      if (!editor.isPointerDown) {
+        if (editor.tool === 'contour_eraser') {
+          const hit = hitTestContour(fp.x, fp.y);
+          if (hit !== editor.hoveredContour) {
+            editor.hoveredContour = hit;
+            renderEditorCanvas();
+          }
+        }
+        return;
+      }
+
+      if (editor.tool === 'pan') {
+        editor.panX = editor.dragStartPan.x + (sx - editor.dragStartScreen.sx);
+        editor.panY = editor.dragStartPan.y + (sy - editor.dragStartScreen.sy);
+        renderEditorCanvas();
+      } else if (editor.tool === 'select' && editor.selectedContours.size > 0) {
+        const dx = Math.round(fp.x - editor.dragStartFont.x);
+        const dy = Math.round(fp.y - editor.dragStartFont.y);
+        if (dx !== 0 || dy !== 0) {
+          editor.selectedContours.forEach(idx => {
+            if (!editor.contours[idx]) return;
+            editor.contours[idx].forEach(pt => { pt.x += dx; pt.y += dy; });
+          });
+          editor.dragStartFont = fp;
+          renderEditorCanvas();
+        }
+      } else if (editor.tool === 'nodes' && editor.nodeSubMode === 'move' && editor.selectedNode) {
+        const { cIdx, pIdx } = editor.selectedNode;
+        if (editor.contours[cIdx] && editor.contours[cIdx][pIdx]) {
+          editor.contours[cIdx][pIdx].x = Math.round(fp.x);
+          editor.contours[cIdx][pIdx].y = Math.round(fp.y);
+          renderEditorCanvas();
+        }
+      } else if (editor.tool === 'brush') {
+        const last = editor.brushPoints[editor.brushPoints.length - 1];
+        const minDist = parseInt(document.getElementById('brush-smooth').value, 10) || 20;
+        if (Math.hypot(fp.x - last.x, fp.y - last.y) >= minDist) {
+          editor.brushPoints.push(fp);
+          renderEditorCanvas();
+        }
+      } else if (editor.tool === 'point_eraser') {
+        erasePointsNear(sx, sy);
+      }
+    }
+
+    function onCanvasPointerUp() {
+      if (!editor.isPointerDown) return;
+      editor.isPointerDown = false;
+
+      if (editor.tool === 'brush' && editor.brushPoints.length >= 2) {
+        const contour = buildCalligraphicStrokeContour(editor.brushPoints);
+        if (contour.length >= 3) {
+          pushUndo();
+          editor.contours.push(contour);
+          editor.selectedContours = new Set([editor.contours.length - 1]);
+          updateEditorInfoBar();
+        }
+        editor.brushPoints = [];
+        renderEditorCanvas();
+      } else if (editor.tool === 'brush') {
+        editor.brushPoints = [];
+        renderEditorCanvas();
+      }
+    }
+
+    function erasePointsNear(sx, sy) {
+      const r2 = 22 * 22;
+      let changed = false;
+      for (let i = editor.contours.length - 1; i >= 0; i--) {
+        const filtered = editor.contours[i].filter(pt => {
+          const sp = fontToScreen(pt.x, pt.y);
+          return (sp.x - sx) ** 2 + (sp.y - sy) ** 2 > r2;
+        });
+        if (filtered.length !== editor.contours[i].length) {
+          changed = true;
+          if (filtered.length < 3) editor.contours.splice(i, 1);
+          else editor.contours[i] = filtered;
+        }
+      }
+      if (changed) {
+        updateEditorInfoBar();
+        renderEditorCanvas();
+      }
+    }
+
+    function addNodeNearestSegment(fx, fy) {
+      let best = null, bestD = (25 / editor.zoom) ** 2;
+      editor.contours.forEach((c, cIdx) => {
+        for (let i = 0; i < c.length; i++) {
+          const a = c[i], b = c[(i + 1) % c.length];
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          const d = (mx - fx) ** 2 + (my - fy) ** 2;
+          if (d < bestD) { bestD = d; best = { cIdx, insertAt: i + 1, x: Math.round(fx), y: Math.round(fy) }; }
+        }
+      });
+      if (best) {
+        pushUndo();
+        editor.contours[best.cIdx].splice(best.insertAt, 0, { x: best.x, y: best.y, on: true });
+        renderEditorCanvas();
+      }
+    }
+
+    // Преобразование штриха каллиграфической кисти в замкнутый CW контур (Y-up TrueType)
+    function buildCalligraphicStrokeContour(pts) {
+      const size = (parseInt(document.getElementById('brush-size').value, 10) || 45) / 2;
+      const angleRad = ((parseInt(document.getElementById('brush-angle').value, 10) || 35) * Math.PI) / 180;
+      const nibX = Math.cos(angleRad) * size;
+      const nibY = Math.sin(angleRad) * size;
+
+      const leftSide = [];
+      const rightSide = [];
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const prev = pts[Math.max(0, i - 1)];
+        const next = pts[Math.min(pts.length - 1, i + 1)];
+        const tx = next.x - prev.x, ty = next.y - prev.y;
+        const len = Math.hypot(tx, ty) || 1;
+        // Комбинируем нормаль штриха и фиксированный угол каллиграфического пера
+        const nx = -ty / len, ny = tx / len;
+        const ox = nibX * 0.72 + nx * size * 0.28;
+        const oy = nibY * 0.72 + ny * size * 0.28;
+        leftSide.push({ x: Math.round(p.x + ox), y: Math.round(p.y + oy), on: true });
+        rightSide.push({ x: Math.round(p.x - ox), y: Math.round(p.y - oy), on: true });
+      }
+      const contour = leftSide.concat(rightSide.reverse());
+      return ensureClockwise(contour);
+    }
+
+    function signedArea(contour) {
+      let area = 0;
+      for (let i = 0; i < contour.length; i++) {
+        const a = contour[i], b = contour[(i + 1) % contour.length];
+        area += (a.x * b.y - b.x * a.y);
+      }
+      return area / 2;
+    }
+
+    // В Y-up координатах TrueType внешний (залитый) контур идёт по часовой стрелке (signedArea < 0)
+    function ensureClockwise(contour) {
+      if (signedArea(contour) > 0) return contour.slice().reverse();
+      return contour;
+    }
+
+    function finishPenContour() {
+      if (editor.penPoints.length < 3) {
+        showToast('Нужно минимум 3 точки для контура', 'warn');
+        return;
+      }
+      pushUndo();
+      editor.contours.push(ensureClockwise(editor.penPoints));
+      editor.selectedContours = new Set([editor.contours.length - 1]);
+      editor.penPoints = [];
+      updateEditorInfoBar();
+      renderEditorCanvas();
+    }
+
+    function cancelPenContour() {
+      editor.penPoints = [];
+      renderEditorCanvas();
+    }
+
+    // =========================================================================
+    // ТРАНСФОРМАЦИЯ ВЫДЕЛЕННЫХ КОНТУРОВ
+    // =========================================================================
+    function selectAllContours() {
+      editor.selectedContours = new Set(editor.contours.map((_, i) => i));
+      updateEditorInfoBar();
+      renderEditorCanvas();
+    }
+
+    function getSelectionCenter() {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      editor.selectedContours.forEach(idx => {
+        (editor.contours[idx] || []).forEach(pt => {
+          if (pt.x < minX) minX = pt.x;
+          if (pt.x > maxX) maxX = pt.x;
+          if (pt.y < minY) minY = pt.y;
+          if (pt.y > maxY) maxY = pt.y;
+        });
+      });
+      if (!isFinite(minX)) return { cx: 300, cy: 300 };
+      return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+    }
+
+    function transformSelected(op, a = 0, b = 0) {
+      if (!editor.selectedContours.size) {
+        showToast('Сначала выделите контур (или нажмите «Все контуры»)', 'warn');
+        return;
+      }
+      pushUndo();
+      const { cx, cy } = getSelectionCenter();
+      const rad = (a * Math.PI) / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+
+      editor.selectedContours.forEach(idx => {
+        const c = editor.contours[idx];
+        if (!c) return;
+        c.forEach(pt => {
+          const dx = pt.x - cx, dy = pt.y - cy;
+          if (op === 'move') {
+            pt.x += a; pt.y += b;
+          } else if (op === 'scale') {
+            pt.x = Math.round(cx + dx * a);
+            pt.y = Math.round(cy + dy * b);
+          } else if (op === 'rotate') {
+            pt.x = Math.round(cx + dx * cos - dy * sin);
+            pt.y = Math.round(cy + dx * sin + dy * cos);
+          } else if (op === 'skew') {
+            pt.x = Math.round(pt.x + dy * a);
+          } else if (op === 'flipH') {
+            pt.x = Math.round(cx - dx);
+          } else if (op === 'flipV') {
+            pt.y = Math.round(cy - dy);
+          }
+        });
+        if (op === 'flipH' || op === 'flipV') c.reverse();
+      });
+      renderEditorCanvas();
+    }
+
+    function invertSelectedContour() {
+      if (!editor.selectedContours.size) {
+        showToast('Выделите контур для инверсии заливки/выреза', 'warn');
+        return;
+      }
+      pushUndo();
+      editor.selectedContours.forEach(idx => {
+        if (editor.contours[idx]) editor.contours[idx].reverse();
+      });
+      renderEditorCanvas();
+      showToast('Направление контура инвертировано', 'info');
+    }
+
+    function duplicateSelectedContour() {
+      if (!editor.selectedContours.size) return;
+      pushUndo();
+      const newSet = new Set();
+      editor.selectedContours.forEach(idx => {
+        const c = editor.contours[idx];
+        if (!c) return;
+        const copy = c.map(pt => ({ x: pt.x + 40, y: pt.y - 40, on: pt.on }));
+        editor.contours.push(copy);
+        newSet.add(editor.contours.length - 1);
+      });
+      editor.selectedContours = newSet;
+      updateEditorInfoBar();
+      renderEditorCanvas();
+    }
+
+    function deleteSelectedContour() {
+      if (!editor.selectedContours.size) return;
+      pushUndo();
+      const indices = Array.from(editor.selectedContours).sort((x, y) => y - x);
+      indices.forEach(idx => editor.contours.splice(idx, 1));
+      editor.selectedContours.clear();
+      updateEditorInfoBar();
+      renderEditorCanvas();
+    }
+
+    // =========================================================================
+    // КАТАЛОГ ОСНОВНЫХ ЭЛЕМЕНТОВ
+    // =========================================================================
+    function makeOval(cx, cy, rx, ry, steps = 16) {
+      const pts = [];
+      for (let i = 0; i < steps; i++) {
+        const a = -(i / steps) * Math.PI * 2; // по часовой в Y-up
+        pts.push({ x: Math.round(cx + Math.cos(a) * rx), y: Math.round(cy + Math.sin(a) * ry), on: true });
+      }
+      return pts;
+    }
+
+    const BUILTIN_CATALOG = {
+      strokes: [
+        { name: 'Стем прямой', contours: [[{x:-30,y:-240,on:true},{x:-30,y:240,on:true},{x:30,y:240,on:true},{x:30,y:-240,on:true}]] },
+        { name: 'Стем курсив', contours: [[{x:-60,y:-240,on:true},{x:20,y:240,on:true},{x:80,y:240,on:true},{x:0,y:-240,on:true}]] },
+        { name: 'Перекладина', contours: [[{x:-180,y:-25,on:true},{x:-180,y:25,on:true},{x:180,y:25,on:true},{x:180,y:-25,on:true}]] },
+        { name: 'Диагональ', contours: [[{x:-150,y:-200,on:true},{x:-105,y:-225,on:true},{x:150,y:200,on:true},{x:105,y:225,on:true}]] },
+        { name: 'Волна Г/Т', contours: [[{x:-200,y:-20,on:true},{x:-120,y:50,on:true},{x:0,y:10,on:true},{x:120,y:55,on:true},{x:200,y:20,on:true},{x:185,y:-25,on:true},{x:110,y:10,on:true},{x:0,y:-35,on:true},{x:-115,y:5,on:true},{x:-185,y:-55,on:true}]] },
+      ],
+      calligraphy: [
+        { name: 'Входной росчерк', contours: [[{x:-160,y:-30,on:true},{x:-80,y:40,on:true},{x:40,y:60,on:true},{x:140,y:20,on:true},{x:125,y:-15,on:true},{x:35,y:22,on:true},{x:-70,y:5,on:true},{x:-135,y:-55,on:true}]] },
+        { name: 'Хвостик-свош', contours: [[{x:-140,y:30,on:true},{x:-40,y:-35,on:true},{x:80,y:-25,on:true},{x:160,y:45,on:true},{x:140,y:68,on:true},{x:70,y:8,on:true},{x:-35,y:0,on:true},{x:-120,y:55,on:true}]] },
+        { name: 'Верхняя петля', contours: [makeOval(0, 0, 85, 160, 14), makeOval(0, 0, 50, 125, 14).reverse()] },
+        { name: 'Нижняя петля', contours: [makeOval(0, 0, 75, 140, 14), makeOval(0, 0, 42, 108, 14).reverse()] },
+        { name: 'Капля-завиток', contours: [[{x:0,y:90,on:true},{x:65,y:25,on:true},{x:55,y:-65,on:true},{x:0,y:-90,on:true},{x:-55,y:-65,on:true},{x:-65,y:25,on:true}]] },
+      ],
+      diacritics: [
+        { name: 'Точка', contours: [makeOval(0, 0, 42, 42, 12)] },
+        { name: 'Умляут (ё)', contours: [makeOval(-65, 0, 36, 36, 12), makeOval(65, 0, 36, 36, 12)] },
+        { name: 'Акут (´)', contours: [[{x:-35,y:-60,on:true},{x:20,y:70,on:true},{x:60,y:55,on:true},{x:-5,y:-65,on:true}]] },
+        { name: 'Гравис (`)', contours: [[{x:35,y:-60,on:true},{x:5,y:-65,on:true},{x:-60,y:55,on:true},{x:-20,y:70,on:true}]] },
+        { name: 'Циркумфлекс (^)', contours: [[{x:-90,y:-45,on:true},{x:0,y:65,on:true},{x:90,y:-45,on:true},{x:60,y:-65,on:true},{x:0,y:15,on:true},{x:-60,y:-65,on:true}]] },
+        { name: 'Бреве (й)', contours: [[{x:-95,y:45,on:true},{x:-65,y:55,on:true},{x:-35,y:-5,on:true},{x:0,y:-20,on:true},{x:35,y:-5,on:true},{x:65,y:55,on:true},{x:95,y:45,on:true},{x:55,y:-40,on:true},{x:0,y:-60,on:true},{x:-55,y:-40,on:true}]] },
+        { name: 'Седиль (ç)', contours: [[{x:-15,y:60,on:true},{x:20,y:60,on:true},{x:15,y:10,on:true},{x:55,y:-15,on:true},{x:45,y:-75,on:true},{x:-30,y:-85,on:true},{x:-35,y:-55,on:true},{x:18,y:-50,on:true},{x:22,y:-22,on:true},{x:-15,y:-10,on:true}]] },
+        { name: 'Макрон (¯)', contours: [[{x:-110,y:-20,on:true},{x:-110,y:20,on:true},{x:110,y:20,on:true},{x:110,y:-20,on:true}]] },
+      ],
+      geometry: [
+        { name: 'Овал', contours: [makeOval(0, 0, 110, 150, 16)] },
+        { name: 'Круг', contours: [makeOval(0, 0, 110, 110, 16)] },
+        { name: 'Кольцо', contours: [makeOval(0, 0, 120, 120, 16), makeOval(0, 0, 75, 75, 16).reverse()] },
+        { name: 'Прямоугольник', contours: [[{x:-120,y:-80,on:true},{x:-120,y:80,on:true},{x:120,y:80,on:true},{x:120,y:-80,on:true}]] },
+        { name: 'Треугольник', contours: [[{x:-120,y:-90,on:true},{x:0,y:120,on:true},{x:120,y:-90,on:true}]] },
+        { name: 'Звёздочка', contours: [(() => {
+          const pts = [];
+          for (let i = 0; i < 10; i++) {
+            const r = i % 2 === 0 ? 125 : 52;
+            const a = Math.PI / 2 - (i * Math.PI) / 5;
+            pts.push({ x: Math.round(Math.cos(a) * r), y: Math.round(Math.sin(a) * r), on: true });
+          }
+          return pts;
+        })()] },
+        { name: 'Сердечко', contours: [[{x:0,y:-115,on:true},{x:-110,y:0,on:true},{x:-95,y:90,on:true},{x:-35,y:110,on:true},{x:0,y:60,on:true},{x:35,y:110,on:true},{x:95,y:90,on:true},{x:110,y:0,on:true}]] },
+      ]
+    };
+
+    function setCatalogCategory(cat) {
+      editor.catalogCategory = cat;
+      document.querySelectorAll('.cat-tab').forEach(btn => {
+        const active = btn.dataset.cat === cat;
+        btn.className = active
+          ? 'cat-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+          : 'cat-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-950 text-gray-400 border border-surface-800';
+      });
+      renderCatalog();
+    }
+
+    function contoursToMiniSVG(contours) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      contours.forEach(c => c.forEach(p => {
+        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+      }));
+      if (!isFinite(minX)) return '<svg viewBox="0 0 100 100" class="w-10 h-10"></svg>';
+      const pad = Math.max(maxX - minX, maxY - minY) * 0.15 + 10;
+      const vx = minX - pad, vy = -(maxY + pad);
+      const vw = (maxX - minX) + pad * 2, vh = (maxY - minY) + pad * 2;
+      const d = contours.map(c => c.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${-p.y}`).join(' ') + ' Z').join(' ');
+      return `<svg viewBox="${vx} ${vy} ${vw} ${vh}" class="w-10 h-10 mx-auto"><path d="${d}" fill="currentColor" fill-rule="nonzero"/></svg>`;
+    }
+
+    function renderCatalog() {
+      const grid = document.getElementById('catalog-grid');
+      const items = editor.catalogCategory === 'mine' ? editor.myElements : (BUILTIN_CATALOG[editor.catalogCategory] || []);
+      if (!items.length) {
+        grid.innerHTML = '<div class="col-span-full text-xs text-gray-500 py-3 text-center">Пока пусто. Выделите контур на холсте и нажмите «⭐ В мои элементы».</div>';
+        return;
+      }
+      grid.innerHTML = items.map((item, idx) => `
+        <div class="relative bg-surface-950 border border-surface-800 hover:border-emerald-500/50 rounded-xl p-2 text-center transition cursor-pointer group" onclick="insertCatalogElement(${idx})">
+          <div class="text-gray-200 group-hover:text-emerald-300 transition">${contoursToMiniSVG(item.contours)}</div>
+          <div class="text-[10px] text-gray-400 truncate mt-1">${escapeHtml(item.name)}</div>
+          ${editor.catalogCategory === 'mine' ? `<button type="button" onclick="event.stopPropagation(); deleteMyElement(${idx})" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-surface-900 text-rose-400 text-[10px] hover:bg-rose-500/20">✕</button>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function insertCatalogElement(idx) {
+      const items = editor.catalogCategory === 'mine' ? editor.myElements : BUILTIN_CATALOG[editor.catalogCategory];
+      const item = items[idx];
+      if (!item) return;
+
+      pushUndo();
+      const scale = editor.unitsPerEm / 1000;
+      const cx = Math.round(editor.advanceWidth / 2);
+      const cy = Math.round((editor.ascender + editor.descender) / 2);
+      const startIdx = editor.contours.length;
+
+      item.contours.forEach(c => {
+        editor.contours.push(c.map(pt => ({
+          x: Math.round(cx + pt.x * scale),
+          y: Math.round(cy + pt.y * scale),
+          on: pt.on
+        })));
+      });
+
+      editor.selectedContours = new Set(item.contours.map((_, i) => startIdx + i));
+      setEditorTool('select');
+      updateEditorInfoBar();
+      renderEditorCanvas();
+      showToast(`Добавлен элемент «${item.name}»`, 'success');
+    }
+
+    function saveSelectedToMyElements() {
+      if (!editor.selectedContours.size) {
+        showToast('Сначала выделите контур на холсте', 'warn');
+        return;
+      }
+      const { cx, cy } = getSelectionCenter();
+      const invScale = 1000 / editor.unitsPerEm;
+      const savedContours = [];
+      editor.selectedContours.forEach(idx => {
+        const c = editor.contours[idx];
+        if (!c) return;
+        savedContours.push(c.map(pt => ({
+          x: Math.round((pt.x - cx) * invScale),
+          y: Math.round((pt.y - cy) * invScale),
+          on: pt.on
+        })));
+      });
+      const name = `${editor.char} #${editor.myElements.length + 1}`;
+      editor.myElements.push({ name, contours: savedContours });
+      try { localStorage.setItem('fontforge_mini_my_elements', JSON.stringify(editor.myElements)); } catch (_) {}
+      setCatalogCategory('mine');
+      showToast(`Сохранено в «Мои элементы» как «${name}»`, 'success');
+    }
+
+    function deleteMyElement(idx) {
+      editor.myElements.splice(idx, 1);
+      try { localStorage.setItem('fontforge_mini_my_elements', JSON.stringify(editor.myElements)); } catch (_) {}
+      renderCatalog();
+    }
+
+    // =========================================================================
+    // ПРИМЕНЕНИЕ ОТРЕДАКТИРОВАННОЙ БУКВЫ В КАРТУ ПРАВОК
+    // =========================================================================
+    function applyEditedGlyph() {
+      if (!editor.char) return;
+      state.editedGlyphs[editor.cp] = {
+        char: editor.char,
+        cp: editor.cp,
+        contours: deepClone(editor.contours),
+        advanceWidth: editor.advanceWidth,
+        unitsPerEm: editor.unitsPerEm,
+        ascender: editor.ascender,
+        descender: editor.descender,
+      };
+      renderEditedGlyphsSummary();
+      showToast(`Буква «${editor.char}» сохранена! Перейдите в «Сборка и шрифты» для сборки .TTF`, 'success');
+    }
+
+    function removeEditedGlyph(cp) {
+      delete state.editedGlyphs[cp];
+      renderEditedGlyphsSummary();
+    }
+
+    function clearAllEditedGlyphs() {
+      state.editedGlyphs = {};
+      renderEditedGlyphsSummary();
+    }
+
+    function renderEditedGlyphsSummary() {
+      const keys = Object.keys(state.editedGlyphs);
+      const badge = document.getElementById('edited-count-badge');
+      const box = document.getElementById('edited-glyphs-summary');
+      const chips = document.getElementById('edited-glyphs-chips');
+
+      badge.textContent = keys.length;
+      badge.classList.toggle('hidden', keys.length === 0);
+      box.classList.toggle('hidden', keys.length === 0);
+
+      chips.innerHTML = keys.map(cp => {
+        const g = state.editedGlyphs[cp];
+        return `
+          <div class="flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-xl bg-surface-900 border border-surface-700 text-xs">
+            <div class="w-5 h-5 text-emerald-300 flex items-center justify-center">${contoursToMiniSVG(g.contours).replace('w-10 h-10', 'w-5 h-5')}</div>
+            <span class="font-bold text-white">${escapeHtml(g.char)}</span>
+            <button type="button" onclick="removeEditedGlyph(${cp})" class="ml-0.5 text-gray-400 hover:text-rose-400 px-1">✕</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
     // PYTHON-ДВИЖОК СБОРКИ (FONTTOOLS)
     // =========================================================================
     const PYTHON_MERGE_SCRIPT = `
 import json
 import re
+import array
 import js
 from fontTools.ttLib import TTFont, newTable
-from fontTools.ttLib.tables._g_l_y_f import Glyph
+from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.pens.basePen import DecomposingPen
 from fontTools.pens.transformPen import TransformPen
@@ -1094,435 +2549,78 @@ def set_progress(pct, label):
     if hasattr(js.window, '__pyProgress'):
         js.window.__pyProgress(pct, str(label))
 
-def hex_to_rgba(hex_str):
-    h = hex_str.lstrip('#')
-    if len(h) != 6:
-        return (0.2, 0.8, 0.6, 1.0)
-    r = int(h[0:2], 16) / 255.0
-    g = int(h[2:4], 16) / 255.0
-    b = int(h[4:6], 16) / 255.0
-    return (r, g, b, 1.0)
+def extract_glyph_json(font_path, cp):
+    """Извлекает квадратичные контуры и метрики одного глифа для визуального редактора."""
+    font = TTFont(font_path)
+    try:
+        upm = int(font['head'].unitsPerEm)
+        asc = int(font['hhea'].ascent) if 'hhea' in font else int(upm * 0.8)
+        desc = int(font['hhea'].descent) if 'hhea' in font else int(-upm * 0.2)
+        cmap = font.getBestCmap() or {}
+        gname = cmap.get(int(cp))
+        contours = []
+        adv_w = int(upm * 0.6)
 
-def parse_custom_range(text):
-    cps = set()
-    if not text:
-        return cps
-    tokens = re.split(r'[\\s,;]+', text.strip())
-    for tok in tokens:
-        if not tok:
+        if gname:
+            adv_w = int(font['hmtx'].metrics.get(gname, (adv_w, 0))[0])
+            glyph_set = font.getGlyphSet()
+            if gname in glyph_set:
+                is_cff = ('CFF ' in font or 'CFF2' in font)
+                tt_pen = TTGlyphPen(None)
+                q_pen = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True) if is_cff else tt_pen
+                d_pen = DecomposingPen(glyph_set, q_pen)
+                try:
+                    glyph_set[gname].draw(d_pen)
+                except Exception:
+                    pass
+                g = tt_pen.glyph()
+                if g.numberOfContours > 0 and hasattr(g, 'coordinates'):
+                    coords = list(g.coordinates)
+                    flags = list(g.flags)
+                    ends = list(g.endPtsOfContours)
+                    start = 0
+                    for end in ends:
+                        c_pts = []
+                        for i in range(start, end + 1):
+                            c_pts.append({
+                                'x': int(round(coords[i][0])),
+                                'y': int(round(coords[i][1])),
+                                'on': bool(flags[i] & 1)
+                            })
+                        if len(c_pts) >= 2:
+                            contours.append(c_pts)
+                        start = end + 1
+
+        return json.dumps({
+            'contours': contours,
+            'advanceWidth': adv_w,
+            'unitsPerEm': upm,
+            'ascender': asc,
+            'descender': desc,
+        })
+    finally:
+        font.close()
+
+def build_glyph_from_contours(contours, scale=1.0):
+    """Собирает TrueType Glyph из списка контуров редактора."""
+    g = Glyph()
+    coords = []
+    flags = []
+    ends = []
+    for c in contours:
+        if len(c) < 3:
             continue
-        m = re.match(r'^(?:U\\+|0x)?([0-9A-Fa-f]{4,6})-(?:U\\+|0x)?([0-9A-Fa-f]{4,6})$', tok)
-        if m:
-            start = int(m.group(1), 16)
-            end = int(m.group(2), 16)
-            if start <= end and (end - start) <= 65536:
-                for cp in range(start, end + 1):
-                    cps.add(cp)
-        else:
-            for ch in tok:
-                cps.add(ord(ch))
-    return cps
+        for pt in c:
+            coords.append((int(round(pt['x'] * scale)), int(round(pt['y'] * scale))))
+            flags.append(1 if pt.get('on', True) else 0)
+        ends.append(len(coords) - 1)
 
-def get_block_for_cp(cp, custom_set):
-    if cp in custom_set:
-        return 'custom'
-    # Кириллица
-    if (0x0400 <= cp <= 0x052F) or (0x2DE0 <= cp <= 0x2DFF) or (0xA640 <= cp <= 0xA69F):
-        return 'cyrillic'
-    # Цифры
-    if 0x0030 <= cp <= 0x0039:
-        return 'digits'
-    # Латиница + диакритика (включая французские é, è, ê, ç, œ)
-    if (0x0041 <= cp <= 0x005A) or (0x0061 <= cp <= 0x007A) or (0x00C0 <= cp <= 0x024F) or (0x1E00 <= cp <= 0x1EFF):
-        return 'latin'
-    # Знаки препинания, пробелы, типографика, валюты, стрелки, мат. знаки
-    if (
-        (0x0020 <= cp <= 0x002F) or
-        (0x003A <= cp <= 0x0040) or
-        (0x005B <= cp <= 0x0060) or
-        (0x007B <= cp <= 0x007E) or
-        (0x00A0 <= cp <= 0x00BF) or
-        (0x2000 <= cp <= 0x206F) or
-        (0x20A0 <= cp <= 0x20CF) or
-        (0x2190 <= cp <= 0x22FF)
-    ):
-        return 'punct'
-    return 'other'
-
-def get_cbdt_glyphs(font):
-    cbdt_set = set()
-    if 'CBDT' in font and hasattr(font['CBDT'], 'strikeData'):
-        for strike in font['CBDT'].strikeData:
-            cbdt_set.update(strike.keys())
-    return cbdt_set
-
-def ensure_truetype_tables(font):
-    """Гарантирует наличие glyf/loca и корректных maxp v1.0 / head / post для TrueType-контейнера."""
-    glyph_order = list(font.getGlyphOrder())
-
-    if 'CFF ' in font or 'CFF2' in font:
-        log('Конвертация базового OTF (CFF) в TrueType (glyf)...')
-        glyph_set = font.getGlyphSet()
-        glyf_table = newTable('glyf')
-        glyf_table.glyphs = {}
-        for gname in glyph_order:
-            tt_pen = TTGlyphPen(None)
-            cu2qu = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True)
-            d_pen = DecomposingPen(glyph_set, cu2qu)
-            try:
-                glyph_set[gname].draw(d_pen)
-            except Exception:
-                pass
-            glyf_table.glyphs[gname] = tt_pen.glyph()
-        font['glyf'] = glyf_table
-        font['loca'] = newTable('loca')
-        for tag in ('CFF ', 'CFF2', 'VORG'):
-            if tag in font:
-                del font[tag]
-        font.sfntVersion = '\\x00\\x01\\x00\\x00'
-    elif 'glyf' not in font:
-        log('Создание таблиц glyf и loca в эмодзи-контейнере...')
-        glyf_table = newTable('glyf')
-        glyf_table.glyphs = {gname: Glyph() for gname in glyph_order}
-        font['glyf'] = glyf_table
-        font['loca'] = newTable('loca')
-        font.sfntVersion = '\\x00\\x01\\x00\\x00'
-
-    # Обновляем maxp до версии 1.0 со всеми обязательными полями
-    maxp = font['maxp']
-    maxp.tableVersion = 0x00010000
-    maxp.numGlyphs = len(glyph_order)
-    for attr, val in [
-        ('maxPoints', 0),
-        ('maxContours', 0),
-        ('maxCompositePoints', 0),
-        ('maxCompositeContours', 0),
-        ('maxZones', 2),
-        ('maxTwilightPoints', 0),
-        ('maxStorage', 0),
-        ('maxFunctionDefs', 0),
-        ('maxInstructionDefs', 0),
-        ('maxStackElements', 0),
-        ('maxSizeOfInstructions', 0),
-        ('maxComponentElements', 0),
-        ('maxComponentDepth', 0),
-    ]:
-        if not hasattr(maxp, attr) or getattr(maxp, attr) is None:
-            setattr(maxp, attr, val)
-
-    font['head'].indexToLocFormat = 1
-
-def rebuild_cmap_tables(font, full_cmap):
-    """Пересобирает Unicode-подтаблицы cmap (Format 4 для BMP и Format 12 для всех кодовых точек)."""
-    bmp_cmap = {cp: g for cp, g in full_cmap.items() if cp <= 0xFFFF}
-    needs_f12 = any(cp > 0xFFFF for cp in full_cmap.keys())
-
-    new_tables = []
-
-    # Format 4 (Windows Unicode BMP)
-    st4 = CmapSubtable.newSubtable(4)
-    st4.platformID = 3
-    st4.platEncID = 1
-    st4.language = 0
-    st4.cmap = dict(bmp_cmap)
-    new_tables.append(st4)
-
-    # Format 4 (Unicode platform)
-    st4_u = CmapSubtable.newSubtable(4)
-    st4_u.platformID = 0
-    st4_u.platEncID = 3
-    st4_u.language = 0
-    st4_u.cmap = dict(bmp_cmap)
-    new_tables.append(st4_u)
-
-    if needs_f12:
-        # Format 12 (Windows Unicode Full)
-        st12 = CmapSubtable.newSubtable(12)
-        st12.platformID = 3
-        st12.platEncID = 10
-        st12.language = 0
-        st12.cmap = dict(full_cmap)
-        new_tables.append(st12)
-
-        # Format 12 (Unicode Full)
-        st12_u = CmapSubtable.newSubtable(12)
-        st12_u.platformID = 0
-        st12_u.platEncID = 4
-        st12_u.language = 0
-        st12_u.cmap = dict(full_cmap)
-        new_tables.append(st12_u)
-
-    cmap_table = newTable('cmap')
-    cmap_table.tableVersion = 0
-    cmap_table.tables = new_tables
-    font['cmap'] = cmap_table
-
-def update_name_table(font, output_name):
-    if 'name' not in font:
-        return
-    ps_name = re.sub(r'[^A-Za-z0-9\\-]', '', output_name.replace(' ', '-')) or 'CustomFont'
-    name_table = font['name']
-    for nid, val in [(1, output_name), (4, output_name), (6, ps_name), (16, output_name)]:
-        name_table.setName(val, nid, 3, 1, 0x0409)
-        name_table.setName(val, nid, 1, 0, 0)
-
-def run_merge(config_json):
-    cfg = json.loads(config_json)
-    font_paths = cfg['font_paths']
-    base_id = cfg['base_id']
-    donors = cfg['donors']
-    custom_set = parse_custom_range(cfg.get('custom_range', ''))
-    user_scale = float(cfg.get('scale', 1.0))
-    y_offset = int(cfg.get('y_offset', 0))
-    align_metrics = bool(cfg.get('align_metrics', True))
-    output_name = cfg.get('output_name', 'MyCustomFont')
-    color_cfg = cfg.get('color', {'mode': 'none'})
-
-    # Определяем задействованные шрифты
-    used_ids = {base_id}
-    for d_id in donors.values():
-        if d_id:
-            used_ids.add(d_id)
-
-    loaded_fonts = {}
-    for fid in used_ids:
-        log(f'Открытие шрифта {fid}...')
-        loaded_fonts[fid] = TTFont(font_paths[fid])
-
-    set_progress(35, 'Выбор контейнера и подготовка таблиц...')
-
-    # Если у донора эмодзи есть CBDT/CBLC, используем его как контейнер
-    emoji_donor_id = donors.get('emoji') or base_id
-    emoji_container_id = None
-    if 'CBDT' in loaded_fonts[emoji_donor_id] and 'CBLC' in loaded_fonts[emoji_donor_id]:
-        emoji_container_id = emoji_donor_id
-        log('Обнаружены растровые эмодзи (CBDT/CBLC). Используем эмодзи-шрифт как контейнер-носитель.')
-
-    if emoji_container_id:
-        target_id = emoji_container_id
-        target_font = loaded_fonts[target_id]
+    if ends:
+        g.numberOfContours = len(ends)
+        g.coordinates = GlyphCoordinates(coords)
+        g.flags = array.array('B', flags)
+        g.endPtsOfContours = ends
+        g.program = None
     else:
-        target_id = base_id
-        target_font = loaded_fonts[target_id]
-
-    has_mixed_formats = len(used_ids) > 1
-    wants_colr = color_cfg.get('mode') in ('custom', 'donor')
-    if emoji_container_id or has_mixed_formats or wants_colr:
-        ensure_truetype_tables(target_font)
-
-    target_upm = target_font['head'].unitsPerEm
-    target_best_cmap = dict(target_font.getBestCmap() or {})
-    target_cmap_map = dict(target_best_cmap)
-    cbdt_glyphs = get_cbdt_glyphs(target_font)
-
-    glyph_order = list(target_font.getGlyphOrder())
-    glyph_set_names = set(glyph_order)
-    glyf_table = target_font['glyf']
-    hmtx_metrics = target_font['hmtx'].metrics
-    has_vmtx = 'vmtx' in target_font
-    vmtx_metrics = target_font['vmtx'].metrics if has_vmtx else None
-
-    # Выравнивание межстрочных метрик по текстовому базовому шрифту
-    text_base_font = loaded_fonts[base_id]
-    if align_metrics and target_id != base_id:
-        log('Выравнивание межстрочных метрик по текстовому шрифту...')
-        m_scale = target_upm / float(text_base_font['head'].unitsPerEm)
-        if 'hhea' in text_base_font and 'hhea' in target_font:
-            target_font['hhea'].ascent = int(round(text_base_font['hhea'].ascent * m_scale))
-            target_font['hhea'].descent = int(round(text_base_font['hhea'].descent * m_scale))
-            target_font['hhea'].lineGap = int(round(text_base_font['hhea'].lineGap * m_scale))
-        if 'OS/2' in text_base_font and 'OS/2' in target_font:
-            target_font['OS/2'].sTypoAscender = int(round(text_base_font['OS/2'].sTypoAscender * m_scale))
-            target_font['OS/2'].sTypoDescender = int(round(text_base_font['OS/2'].sTypoDescender * m_scale))
-            target_font['OS/2'].sTypoLineGap = int(round(text_base_font['OS/2'].sTypoLineGap * m_scale))
-            target_font['OS/2'].usWinAscent = max(0, int(round(text_base_font['OS/2'].usWinAscent * m_scale)))
-            target_font['OS/2'].usWinDescent = max(0, abs(int(round(text_base_font['OS/2'].usWinDescent * m_scale))))
-
-    # Формируем план переноса: codepoint -> (donor_id, block_name)
-    transfer_plan = {}
-
-    if target_id != base_id:
-        base_cmap = text_base_font.getBestCmap() or {}
-        for cp in base_cmap.keys():
-            blk = get_block_for_cp(cp, custom_set)
-            if cp in target_best_cmap and target_best_cmap[cp] in cbdt_glyphs:
-                continue
-            transfer_plan[cp] = (base_id, blk)
-
-    for blk_name in ['cyrillic', 'latin', 'digits', 'punct', 'custom']:
-        d_id = donors.get(blk_name)
-        if not d_id or d_id == target_id:
-            continue
-        d_cmap = loaded_fonts[d_id].getBestCmap() or {}
-        for cp in d_cmap.keys():
-            if get_block_for_cp(cp, custom_set) == blk_name:
-                transfer_plan[cp] = (d_id, blk_name)
-
-    log(f'Запланирован перенос {len(transfer_plan)} символов...')
-    set_progress(45, f'Перенос {len(transfer_plan)} глифов...')
-
-    donor_cache = {}
-    for fid, fobj in loaded_fonts.items():
-        donor_cache[fid] = {
-            'glyphset': fobj.getGlyphSet(),
-            'cmap': fobj.getBestCmap() or {},
-            'upm': float(fobj['head'].unitsPerEm),
-            'is_cff': ('CFF ' in fobj or 'CFF2' in fobj),
-            'hmtx_metrics': fobj['hmtx'].metrics,
-        }
-
-    glyph_block_map = {}
-    transferred_count = 0
-
-    for cp, (d_id, blk_name) in transfer_plan.items():
-        d_info = donor_cache[d_id]
-        src_gname = d_info['cmap'].get(cp)
-        if not src_gname or src_gname not in d_info['glyphset']:
-            continue
-
-        scale = (target_upm / d_info['upm']) * user_scale
-
-        # Извлекаем и трансформируем контур через DecomposingPen
-        tt_pen = TTGlyphPen(None)
-        q_pen = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True) if d_info['is_cff'] else tt_pen
-        t_pen = TransformPen(q_pen, (scale, 0, 0, scale, 0, y_offset))
-        d_pen = DecomposingPen(d_info['glyphset'], t_pen)
-        try:
-            d_info['glyphset'][src_gname].draw(d_pen)
-        except Exception:
-            continue
-
-        new_glyph = tt_pen.glyph()
-
-        # Горизонтальные метрики с безопасным ограничением диапазона
-        adv_w, lsb = d_info['hmtx_metrics'].get(src_gname, (int(d_info['upm'] * 0.5), 0))
-        new_adv = max(0, min(65535, int(round(adv_w * scale))))
-        if new_glyph.numberOfContours != 0:
-            new_glyph.recalcBounds(glyf_table)
-            new_lsb = max(-32768, min(32767, int(new_glyph.xMin)))
-        else:
-            new_lsb = max(-32768, min(32767, int(round(lsb * scale))))
-
-        # Выбор имени глифа: переиспользуем на месте (сохраняет GSUB keycap-лигатуры) или добавляем новый
-        existing_gname = target_best_cmap.get(cp)
-        if existing_gname and (existing_gname in glyph_set_names) and (existing_gname not in cbdt_glyphs) and (existing_gname != '.notdef'):
-            dest_gname = existing_gname
-        else:
-            dest_gname = f'm_{cp:04X}'
-            idx = 1
-            while dest_gname in glyph_set_names:
-                dest_gname = f'm_{cp:04X}_{idx}'
-                idx += 1
-            glyph_order.append(dest_gname)
-            glyph_set_names.add(dest_gname)
-
-        # Записываем сразу во все таблицы (glyf, hmtx, vmtx)
-        glyf_table.glyphs[dest_gname] = new_glyph
-        hmtx_metrics[dest_gname] = (new_adv, new_lsb)
-        if has_vmtx:
-            vmtx_metrics[dest_gname] = (int(target_upm), 0)
-
-        target_cmap_map[cp] = dest_gname
-        if new_glyph.numberOfContours != 0:
-            glyph_block_map[dest_gname] = blk_name
-        transferred_count += 1
-
-    log(f'Успешно перенесено глифов: {transferred_count}. Всего глифов в шрифте: {len(glyph_order)}.')
-    set_progress(70, 'Обновление cmap и цвета...')
-
-    # Пересобираем cmap (Format 4 + Format 12)
-    rebuild_cmap_tables(target_font, target_cmap_map)
-
-    # Обработка цвета (COLR v0 / CPAL v0)
-    c_mode = color_cfg.get('mode', 'none')
-    if c_mode == 'none':
-        if 'COLR' in target_font:
-            del target_font['COLR']
-        if 'CPAL' in target_font:
-            del target_font['CPAL']
-    elif c_mode in ('custom', 'donor'):
-        log('Генерация таблиц COLR v0 / CPAL v0 для текстовых глифов...')
-        palette = []
-        color_to_idx = {}
-
-        def get_color_idx(hex_val):
-            h = hex_val.upper()
-            if h not in color_to_idx:
-                color_to_idx[h] = len(palette)
-                palette.append(hex_to_rgba(h))
-            return color_to_idx[h]
-
-        per_block = bool(color_cfg.get('per_block', False))
-        color_glyphs = {}
-
-        for cp, gname in target_cmap_map.items():
-            if gname in cbdt_glyphs or gname not in glyph_set_names:
-                continue
-            g = glyf_table.glyphs.get(gname)
-            if not g or g.numberOfContours == 0:
-                continue
-
-            if per_block:
-                blk = glyph_block_map.get(gname) or get_block_for_cp(cp, custom_set)
-                col_hex = color_cfg['colors'].get(blk, color_cfg['colors'].get('default', '#34d399'))
-            else:
-                col_hex = color_cfg.get('main', '#34d399')
-
-            c_idx = get_color_idx(col_hex)
-            color_glyphs[gname] = [(gname, c_idx)]
-
-        if color_glyphs and palette:
-            target_font['CPAL'] = buildCPAL([palette])
-            target_font['COLR'] = buildCOLR(color_glyphs, version=0)
-            log(f'Раскрашено векторных глифов: {len(color_glyphs)}, цветов в палитре: {len(palette)}.')
-
-    # =========================================================================
-    # ОБЯЗАТЕЛЬНАЯ ФИНАЛЬНАЯ ПРОВЕРКА ЦЕЛОСТНОСТИ ПЕРЕД СОХРАНЕНИЕМ
-    # =========================================================================
-    set_progress(82, 'Проверка целостности таблиц...')
-    target_font.setGlyphOrder(glyph_order)
-    target_font['maxp'].numGlyphs = len(glyph_order)
-
-    default_adv = int(target_upm * 0.5)
-    for g in glyph_order:
-        if g not in glyf_table.glyphs:
-            glyf_table.glyphs[g] = Glyph()
-        if g not in hmtx_metrics:
-            hmtx_metrics[g] = (default_adv, 0)
-        else:
-            w, lsb = hmtx_metrics[g]
-            hmtx_metrics[g] = (max(0, min(65535, int(w))), max(-32768, min(32767, int(lsb))))
-        if has_vmtx and g not in vmtx_metrics:
-            vmtx_metrics[g] = (int(target_upm), 0)
-
-    if 'post' in target_font and target_font['post'].formatType == 2.0:
-        target_font['post'].extraNames = []
-        target_font['post'].mapping = {}
-
-    if 'OS/2' in target_font and target_cmap_map:
-        all_cps = list(target_cmap_map.keys())
-        target_font['OS/2'].usFirstCharIndex = max(0, min(0xFFFF, min(all_cps)))
-        target_font['OS/2'].usLastCharIndex = max(0, min(0xFFFF, max(all_cps)))
-
-    if 'DSIG' in target_font:
-        del target_font['DSIG']
-
-    update_name_table(target_font, output_name)
-
-    out_path = '/tmp/output_merged.ttf'
-    set_progress(90, 'Компиляция и сохранение .TTF...')
-    log('Компиляция и сохранение итогового .TTF...')
-    target_font.save(out_path)
-    log('Сборка завершена успешно!')
-
-    for fobj in loaded_fonts.values():
-        try:
-            fobj.close()
-        except Exception:
-            pass
-
-    return out_path
-`;
-  </script>
-</body>
-</html>
+        g.numberOfContours = 0
+    return g

@@ -360,6 +360,7 @@
             <span class="font-semibold text-gray-200">🔍 Проверка готового шрифта (можно редактировать):</span>
             <span class="font-mono text-[10px]">20px</span>
           </div>
+          <div id="built-font-error" class="hidden bg-red-950/80 border border-danger/50 text-red-200 rounded-lg px-3 py-2 text-xs font-mono break-words"></div>
           <textarea id="built-font-tester" rows="3" class="w-full bg-card border border-border rounded-xl p-3 text-white text-[20px] leading-relaxed focus:outline-none focus:border-accent">Привет! Français, élève, cœur, où, naïf, garçon, Noël, «été» 123 😊🔥✨</textarea>
         </div>
       </div>
@@ -1239,22 +1240,65 @@ def hex_to_rgba(hex_str):
 def rebuild_cmap(font, cmap_dict):
     cmap_table = newTable("cmap")
     cmap_table.tableVersion = 0
-    sub4 = CmapSubtable.newSubtable(4)
-    sub4.platformID = 3
-    sub4.platEncID = 1
-    sub4.language = 0
-    sub4.cmap = {cp: gn for cp, gn in cmap_dict.items() if cp <= 0xFFFF}
+    bmp_map = {cp: gn for cp, gn in cmap_dict.items() if cp <= 0xFFFF}
+    full_map = dict(cmap_dict)
 
-    sub12 = CmapSubtable.newSubtable(12)
-    sub12.platformID = 3
-    sub12.platEncID = 10
-    sub12.language = 0
-    sub12.cmap = dict(cmap_dict)
+    sub0_4 = CmapSubtable.newSubtable(4)
+    sub0_4.platformID = 0
+    sub0_4.platEncID = 3
+    sub0_4.language = 0
+    sub0_4.cmap = dict(bmp_map)
 
-    cmap_table.tables = [sub4, sub12]
+    sub0_12 = CmapSubtable.newSubtable(12)
+    sub0_12.platformID = 0
+    sub0_12.platEncID = 4
+    sub0_12.language = 0
+    sub0_12.cmap = dict(full_map)
+
+    sub3_4 = CmapSubtable.newSubtable(4)
+    sub3_4.platformID = 3
+    sub3_4.platEncID = 1
+    sub3_4.language = 0
+    sub3_4.cmap = dict(bmp_map)
+
+    sub3_12 = CmapSubtable.newSubtable(12)
+    sub3_12.platformID = 3
+    sub3_12.platEncID = 10
+    sub3_12.language = 0
+    sub3_12.cmap = dict(full_map)
+
+    cmap_table.tables = [sub0_4, sub0_12, sub3_4, sub3_12]
     font["cmap"] = cmap_table
 
+def upgrade_maxp_v1(font):
+    maxp = font["maxp"]
+    maxp.tableVersion = 0x00010000
+    for attr, default_val in (
+        ("maxPoints", 0),
+        ("maxContours", 0),
+        ("maxCompositePoints", 0),
+        ("maxCompositeContours", 0),
+        ("maxZones", 2),
+        ("maxTwilightPoints", 0),
+        ("maxStorage", 0),
+        ("maxFunctionDefs", 0),
+        ("maxInstructionDefs", 0),
+        ("maxStackElements", 0),
+        ("maxSizeOfInstructions", 0),
+        ("maxComponentElements", 0),
+        ("maxComponentDepth", 0),
+    ):
+        if not hasattr(maxp, attr) or getattr(maxp, attr) is None:
+            setattr(maxp, attr, default_val)
+    if maxp.maxZones < 2:
+        maxp.maxZones = 2
+
 def ensure_ttf_container(font):
+    font.sfntVersion = "\x00\x01\x00\x00"
+    if "head" in font:
+        font["head"].glyphDataFormat = 0
+    upgrade_maxp_v1(font)
+
     if "glyf" in font and "loca" in font:
         return
     is_cff = ("CFF " in font or "CFF2" in font)
@@ -1268,20 +1312,10 @@ def ensure_ttf_container(font):
         for tag in ("CFF ", "CFF2", "VORG"):
             if tag in font:
                 del font[tag]
-        font.sfntVersion = "\x00\x01\x00\x00"
-        font["maxp"].tableVersion = 0x00010000
-        font["maxp"].maxZones = 2
-        font["maxp"].maxTwilightPoints = 0
-        font["maxp"].maxStorage = 0
-        font["maxp"].maxFunctionDefs = 0
-        font["maxp"].maxInstructionDefs = 0
-        font["maxp"].maxStackElements = 0
-        font["maxp"].maxSizeOfInstructions = 0
-        font["maxp"].maxComponentElements = 0
-        font["maxp"].maxComponentDepth = 0
     else:
         for gname in glyph_order:
             glyf.glyphs[gname] = Glyph()
+    glyf.glyphOrder = list(glyph_order)
     font["glyf"] = glyf
     font["loca"] = newTable("loca")
 
@@ -1368,6 +1402,7 @@ def run_merge(config_json):
         target_upm = int(container["head"].unitsPerEm)
         text_base = fonts[base_id]
         base_upm = int(text_base["head"].unitsPerEm)
+        py_log(f"unitsPerEm: контейнер={target_upm}, текстовый={base_upm}, масштаб текста={int(round(scale_pct))}%")
 
         if use_emoji_container and base_id != container_id:
             m_scale = target_upm / float(base_upm)
@@ -1407,7 +1442,12 @@ def run_merge(config_json):
             existing_names.add(gn)
             glyph_order.append(gn)
             container["glyf"].glyphs[gn] = glyph_obj
-            container["hmtx"].metrics[gn] = (int(max(0, round(adv_w))), int(round(lsb)))
+            if glyph_obj.numberOfContours > 0:
+                glyph_obj.recalcBounds(container["glyf"])
+                real_lsb = int(getattr(glyph_obj, "xMin", round(lsb)))
+            else:
+                real_lsb = int(round(lsb))
+            container["hmtx"].metrics[gn] = (int(max(0, round(adv_w))), real_lsb)
             if has_vmtx:
                 container["vmtx"].metrics[gn] = (target_upm, 0)
             vector_text_glyphs.add(gn)
@@ -1493,25 +1533,103 @@ def run_merge(config_json):
         # ЖЁСТКАЯ ФИНАЛЬНАЯ ПРОВЕРКА ЦЕЛОСТНОСТИ ВСЕХ ТАБЛИЦ
         py_progress(88, "Проверка целостности таблиц...")
         final_order = container.getGlyphOrder()
+        container["glyf"].glyphOrder = list(final_order)
         glyf_dict = container["glyf"].glyphs
         hmtx_dict = container["hmtx"].metrics
         vmtx_dict = container["vmtx"].metrics if "vmtx" in container else None
 
+        non_empty_count = 0
+        calc_max_pts = 0
+        calc_max_cnt = 0
+        hx_min, hy_min, hx_max, hy_max = 0, 0, 0, 0
+        has_bounds = False
+
         for gn in final_order:
             if gn not in glyf_dict:
                 glyf_dict[gn] = Glyph()
+            g = glyf_dict[gn]
+            if g.numberOfContours > 0:
+                g.recalcBounds(container["glyf"])
+                non_empty_count += 1
+                pts_n = len(g.coordinates) if hasattr(g, "coordinates") else 0
+                if pts_n > calc_max_pts:
+                    calc_max_pts = pts_n
+                if g.numberOfContours > calc_max_cnt:
+                    calc_max_cnt = g.numberOfContours
+                if not has_bounds:
+                    hx_min, hy_min, hx_max, hy_max = g.xMin, g.yMin, g.xMax, g.yMax
+                    has_bounds = True
+                else:
+                    if g.xMin < hx_min: hx_min = g.xMin
+                    if g.yMin < hy_min: hy_min = g.yMin
+                    if g.xMax > hx_max: hx_max = g.xMax
+                    if g.yMax > hy_max: hy_max = g.yMax
             if gn not in hmtx_dict:
                 hmtx_dict[gn] = (0, 0)
             if vmtx_dict is not None and gn not in vmtx_dict:
                 vmtx_dict[gn] = (target_upm, 0)
 
+        # Обновление head и maxp v1.0 (критично для FreeType / Skia / Android)
+        container.sfntVersion = "\x00\x01\x00\x00"
+        if "head" in container:
+            container["head"].glyphDataFormat = 0
+            if has_bounds:
+                container["head"].xMin = min(int(container["head"].xMin), int(hx_min))
+                container["head"].yMin = min(int(container["head"].yMin), int(hy_min))
+                container["head"].xMax = max(int(container["head"].xMax), int(hx_max))
+                container["head"].yMax = max(int(container["head"].yMax), int(hy_max))
+
+        upgrade_maxp_v1(container)
         container["maxp"].numGlyphs = len(final_order)
+        container["maxp"].recalc(container)
+        if non_empty_count > 0:
+            if container["maxp"].maxPoints < calc_max_pts:
+                container["maxp"].maxPoints = calc_max_pts
+            if container["maxp"].maxContours < calc_max_cnt:
+                container["maxp"].maxContours = calc_max_cnt
+
+        # Обновление OS/2: диапазоны, средняя ширина и флаги Unicode
+        if "OS/2" in container and cmap_out:
+            os2 = container["OS/2"]
+            bmp_cps = [cp for cp in cmap_out.keys() if 0 <= cp <= 0xFFFF]
+            if bmp_cps:
+                os2.usFirstCharIndex = min(bmp_cps)
+                os2.usLastCharIndex = max(bmp_cps)
+            rng1 = getattr(os2, "ulUnicodeRange1", 0)
+            if any(0x0020 <= cp <= 0x007F for cp in cmap_out): rng1 |= (1 << 0)
+            if any(0x00A0 <= cp <= 0x00FF for cp in cmap_out): rng1 |= (1 << 1)
+            if any(0x0100 <= cp <= 0x017F for cp in cmap_out): rng1 |= (1 << 2)
+            if any(0x0400 <= cp <= 0x04FF for cp in cmap_out): rng1 |= (1 << 9)
+            os2.ulUnicodeRange1 = rng1
+            widths = [hmtx_dict[gn][0] for gn in vector_text_glyphs if gn in hmtx_dict and hmtx_dict[gn][0] > 0]
+            if widths:
+                os2.xAvgCharWidth = max(1, int(round(sum(widths) / float(len(widths)))))
+            elif getattr(os2, "xAvgCharWidth", 0) <= 0:
+                os2.xAvgCharWidth = int(round(target_upm * 0.5))
+
         if "post" in container:
             container["post"].formatType = 3.0
             if hasattr(container["post"], "extraNames"):
                 container["post"].extraNames = []
             if hasattr(container["post"], "mapping"):
                 container["post"].mapping = {}
+
+        # Диагностика перед сохранением
+        py_log(f"maxp v{container['maxp'].tableVersion:#x}: maxPoints={container['maxp'].maxPoints}, maxContours={container['maxp'].maxContours}, непустых glyf={non_empty_count}")
+        sample_info = []
+        for ch in ("A", "a", "Г", "а", "é"):
+            cp = ord(ch)
+            gn = cmap_out.get(cp)
+            if gn and gn in glyf_dict:
+                sg = glyf_dict[gn]
+                adv_s = hmtx_dict.get(gn, (0, 0))[0]
+                if sg.numberOfContours > 0:
+                    sample_info.append(f"{ch}:cnt={sg.numberOfContours},bbox=({sg.xMin},{sg.yMin},{sg.xMax},{sg.yMax}),adv={adv_s}")
+                else:
+                    sample_info.append(f"{ch}:ПУСТО(adv={adv_s})")
+            else:
+                sample_info.append(f"{ch}:нет")
+        py_log("Проверка букв: " + " | ".join(sample_info))
 
         py_progress(94, "Сохранение итогового .TTF...")
         out_path = "/tmp/output_merged.ttf"
@@ -2185,13 +2303,18 @@ def run_merge(config_json):
 
         // Регистрируем собранный .TTF через FontFace для живой проверки
         const famName = 'FFM_Built_' + (state.builtFontSeq++);
+        const errBox = document.getElementById('built-font-error');
+        errBox.classList.add('hidden');
+        errBox.textContent = '';
         try {
           const ff = new FontFace(famName, state.builtBytes.buffer.slice(0));
           await ff.load();
           document.fonts.add(ff);
           document.getElementById('built-font-tester').style.fontFamily = `'${famName}', sans-serif`;
         } catch (ffErr) {
-          appendBuildLog('Предпросмотр FontFace: ' + ffErr.message);
+          appendBuildLog('Ошибка FontFace/OTS: ' + ffErr.message);
+          errBox.textContent = '⚠️ Браузер отклонил шрифт (OTS/FontFace): ' + ffErr.message;
+          errBox.classList.remove('hidden');
         }
 
         setBuildProgress(100, 'Готово!');

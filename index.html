@@ -360,7 +360,7 @@
             <span class="font-semibold text-gray-200">🔍 Проверка готового шрифта (можно редактировать):</span>
             <span class="font-mono text-[10px]">20px</span>
           </div>
-          <textarea id="built-font-tester" rows="3" class="w-full bg-card border border-border rounded-xl p-3 text-white text-[20px] leading-relaxed focus:outline-none focus:border-accent">Привет! Français, déjà vu, cœur, garçon, Noël, être, où, «été» 123 😊🔥✨</textarea>
+          <textarea id="built-font-tester" rows="3" class="w-full bg-card border border-border rounded-xl p-3 text-white text-[20px] leading-relaxed focus:outline-none focus:border-accent">Привет! Français, élève, cœur, où, naïf, garçon, Noël, «été» 123 😊🔥✨</textarea>
         </div>
       </div>
 
@@ -619,7 +619,6 @@ import js
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
-from fontTools.pens.basePen import BasePen, DecomposingPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.colorLib.builder import buildCOLR, buildCPAL
 
@@ -632,64 +631,198 @@ def py_progress(pct, text):
         js.window.__pyProgress(float(pct), str(text))
 
 # -----------------------------------------------------------------------------
-# Pure-Python De Casteljau cubic flattener (NO cu2qu dependency)
+# Полностью автономный сборщик контуров (НЕ наследует BasePen / DecomposingPen)
+# Поддерживает: аффинные матрицы, рекурсивные addComponent, CFF curveTo -> TrueType qCurveTo
 # -----------------------------------------------------------------------------
-class PureFlatteningPen(BasePen):
-    def __init__(self, glyphSet, out_pen, scale_x=1.0, scale_y=1.0, dx=0.0, dy=0.0, steps=6):
-        super().__init__(glyphSet)
-        self.out_pen = out_pen
-        self.sx = scale_x
-        self.sy = scale_y
-        self.dx = dx
-        self.dy = dy
-        self.steps = steps
-        self.cur = (0.0, 0.0)
+def _compose_affine(m1, m2):
+    # Композиция 2x3 матриц: применяем m2, затем m1
+    xx1, xy1, yx1, yy1, dx1, dy1 = m1
+    xx2, xy2, yx2, yy2, dx2, dy2 = m2
+    return (
+        xx1 * xx2 + yx1 * xy2,
+        xy1 * xx2 + yy1 * xy2,
+        xx1 * yx2 + yx1 * yy2,
+        xy1 * yx2 + yy1 * yy2,
+        xx1 * dx2 + yx1 * dy2 + dx1,
+        xy1 * dx2 + yy1 * dy2 + dy1,
+    )
 
-    def _pt(self, p):
-        return (int(round(p[0] * self.sx + self.dx)), int(round(p[1] * self.sy + self.dy)))
+def _cubic_to_quad_segments(p0, p1, p2, p3, max_err=1.2, depth=0):
+    """Рекурсивная аппроксимация кубической кривой Безье квадратичными сегментами."""
+    # Точка пересечения/средней контрольной точки для одной квадратичной кривой
+    qx = 0.75 * (p1[0] + p2[0]) - 0.25 * (p0[0] + p3[0])
+    qy = 0.75 * (p1[1] + p2[1]) - 0.25 * (p0[1] + p3[1])
+    # Оценка максимальной ошибки в середине (t = 0.5)
+    err_x = (p0[0] - 3.0 * p1[0] + 3.0 * p2[0] - p3[0]) / 8.0
+    err_y = (p0[1] - 3.0 * p1[1] + 3.0 * p2[1] - p3[1]) / 8.0
+    if depth >= 5 or (err_x * err_x + err_y * err_y) <= (max_err * max_err):
+        return [((qx, qy), p3)]
 
-    def _moveTo(self, p0):
-        self.cur = p0
-        self.out_pen.moveTo(self._pt(p0))
+    # Деление пополам алгоритмом де Кастельжо
+    p01 = ((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5)
+    p12 = ((p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5)
+    p23 = ((p2[0] + p3[0]) * 0.5, (p2[1] + p3[1]) * 0.5)
+    p012 = ((p01[0] + p12[0]) * 0.5, (p01[1] + p12[1]) * 0.5)
+    p123 = ((p12[0] + p23[0]) * 0.5, (p12[1] + p23[1]) * 0.5)
+    mid = ((p012[0] + p123[0]) * 0.5, (p012[1] + p123[1]) * 0.5)
+    return (
+        _cubic_to_quad_segments(p0, p01, p012, mid, max_err, depth + 1)
+        + _cubic_to_quad_segments(mid, p123, p23, p3, max_err, depth + 1)
+    )
 
-    def _lineTo(self, p1):
-        self.cur = p1
-        self.out_pen.lineTo(self._pt(p1))
+class SafeOutlineCollector(object):
+    def __init__(self, glyph_set, matrix=(1.0, 0.0, 0.0, 1.0, 0.0, 0.0), depth=0, max_depth=10):
+        self.glyph_set = glyph_set
+        self.matrix = matrix
+        self.depth = depth
+        self.max_depth = max_depth
+        self.contours = []
+        self._current = None
+        self._cur_pt = None
+        self._start_pt = None
 
-    def _qCurveToOne(self, p1, p2):
-        self.cur = p2
-        self.out_pen.qCurveTo(self._pt(p1), self._pt(p2))
+    def _xform(self, pt):
+        if pt is None:
+            return None
+        xx, xy, yx, yy, dx, dy = self.matrix
+        x, y = pt[0], pt[1]
+        return (xx * x + yx * y + dx, xy * x + yy * y + dy)
 
-    def _curveToOne(self, p1, p2, p3):
-        x0, y0 = self.cur
-        x1, y1 = p1
-        x2, y2 = p2
-        x3, y3 = p3
-        n = self.steps
-        for i in range(1, n + 1):
-            t = i / n
-            mt = 1.0 - t
-            x = (mt**3)*x0 + 3*(mt**2)*t*x1 + 3*mt*(t**2)*x2 + (t**3)*x3
-            y = (mt**3)*y0 + 3*(mt**2)*t*y1 + 3*mt*(t**2)*y2 + (t**3)*y3
-            self.out_pen.lineTo(self._pt((x, y)))
-        self.cur = p3
+    def moveTo(self, pt):
+        if self._current is not None and len(self._current) > 0:
+            self.contours.append(self._current)
+        tpt = self._xform(pt)
+        self._current = [("moveTo", tpt)]
+        self._cur_pt = tpt
+        self._start_pt = tpt
 
-    def _closePath(self):
-        self.out_pen.closePath()
+    def lineTo(self, pt):
+        if self._current is None:
+            self.moveTo(pt)
+            return
+        tpt = self._xform(pt)
+        self._current.append(("lineTo", tpt))
+        self._cur_pt = tpt
 
-    def _endPath(self):
-        self.out_pen.endPath()
+    def curveTo(self, *pts):
+        if not pts:
+            return
+        if self._current is None:
+            self.moveTo(pts[0])
+            return
+        tpts = [self._xform(p) for p in pts]
+        n = len(tpts)
+        if n == 1:
+            self._current.append(("lineTo", tpts[0]))
+            self._cur_pt = tpts[0]
+            return
+        if n == 2:
+            self._current.append(("qCurveTo", (tpts[0], tpts[1])))
+            self._cur_pt = tpts[1]
+            return
+        # Стандартные кубические кривые (3 точки) и CFF super-Beziers (>3 точек)
+        p0 = self._cur_pt
+        if n == 3:
+            segs = [(tpts[0], tpts[1], tpts[2])]
+        else:
+            segs = []
+            # Разбиение super-Bezier на отдельные кубические сегменты
+            for i in range(n - 2):
+                c1 = tpts[i]
+                c2 = tpts[i + 1]
+                if i < n - 3:
+                    end_pt = ((c2[0] + tpts[i + 2][0]) * 0.5, (c2[1] + tpts[i + 2][1]) * 0.5)
+                else:
+                    end_pt = tpts[n - 1]
+                segs.append((c1, c2, end_pt))
+        for p1, p2, p3 in segs:
+            q_segs = _cubic_to_quad_segments(p0, p1, p2, p3)
+            for ctrl, end_pt in q_segs:
+                self._current.append(("qCurveTo", (ctrl, end_pt)))
+            p0 = p3
+        self._cur_pt = p0
+
+    def qCurveTo(self, *pts):
+        if not pts:
+            return
+        tpts = tuple(self._xform(p) for p in pts)
+        if self._current is None:
+            # All-off-curve TrueType контур (заканчивается на None)
+            self._current = [("qCurveTo", tpts)]
+        else:
+            self._current.append(("qCurveTo", tpts))
+        if tpts[-1] is not None:
+            self._cur_pt = tpts[-1]
+
+    def closePath(self):
+        if self._current is not None:
+            self._current.append(("closePath", None))
+            self.contours.append(self._current)
+            self._current = None
+        self._cur_pt = self._start_pt
+
+    def endPath(self):
+        if self._current is not None:
+            self._current.append(("endPath", None))
+            self.contours.append(self._current)
+            self._current = None
+
+    def addComponent(self, glyphName, transformation):
+        if self.depth >= self.max_depth or not self.glyph_set or glyphName not in self.glyph_set:
+            return
+        child_matrix = _compose_affine(self.matrix, transformation)
+        child = SafeOutlineCollector(self.glyph_set, matrix=child_matrix, depth=self.depth + 1, max_depth=self.max_depth)
+        try:
+            self.glyph_set[glyphName].draw(child)
+        except Exception:
+            return
+        if child._current is not None and len(child._current) > 0:
+            child.contours.append(child._current)
+        self.contours.extend(child.contours)
 
 def draw_glyph_to_ttglyph(src_font, gname, scale=1.0, dx=0.0, dy=0.0):
     glyph_set = src_font.getGlyphSet()
     if gname not in glyph_set:
         return Glyph()
-    tt_pen = TTGlyphPen(None)
-    flat_pen = PureFlatteningPen(glyph_set, tt_pen, scale_x=scale, scale_y=scale, dx=dx, dy=dy, steps=6)
-    dec_pen = DecomposingPen(glyph_set, flat_pen)
+    matrix = (float(scale), 0.0, 0.0, float(scale), float(dx), float(dy))
+    collector = SafeOutlineCollector(glyph_set, matrix=matrix)
     try:
-        glyph_set[gname].draw(dec_pen)
+        glyph_set[gname].draw(collector)
     except Exception:
+        return Glyph()
+    if collector._current is not None and len(collector._current) > 0:
+        collector.contours.append(collector._current)
+
+    tt_pen = TTGlyphPen(None)
+    valid_contours = 0
+    for contour in collector.contours:
+        # Пропускаем пустые или вырожденные контуры
+        draw_cmds = [c for c in contour if c[0] in ("moveTo", "lineTo", "qCurveTo")]
+        if not draw_cmds:
+            continue
+        has_segment = any(c[0] in ("lineTo", "qCurveTo") for c in draw_cmds)
+        if not has_segment:
+            continue
+        valid_contours += 1
+        closed = False
+        for op, arg in contour:
+            if op == "moveTo":
+                tt_pen.moveTo((int(round(arg[0])), int(round(arg[1]))))
+            elif op == "lineTo":
+                tt_pen.lineTo((int(round(arg[0])), int(round(arg[1]))))
+            elif op == "qCurveTo":
+                rpts = tuple(None if p is None else (int(round(p[0])), int(round(p[1]))) for p in arg)
+                tt_pen.qCurveTo(*rpts)
+            elif op == "closePath":
+                tt_pen.closePath()
+                closed = True
+            elif op == "endPath":
+                tt_pen.endPath()
+                closed = True
+        if not closed:
+            tt_pen.closePath()
+
+    if valid_contours == 0:
         return Glyph()
     return tt_pen.glyph()
 
@@ -1375,6 +1508,10 @@ def run_merge(config_json):
         container["maxp"].numGlyphs = len(final_order)
         if "post" in container:
             container["post"].formatType = 3.0
+            if hasattr(container["post"], "extraNames"):
+                container["post"].extraNames = []
+            if hasattr(container["post"], "mapping"):
+                container["post"].mapping = {}
 
         py_progress(94, "Сохранение итогового .TTF...")
         out_path = "/tmp/output_merged.ttf"

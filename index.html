@@ -340,6 +340,17 @@
         <span id="btn-build-text">Собрать шрифт (.TTF)</span>
       </button>
 
+      <!-- Прогресс-бар сборки -->
+      <div id="build-progress-wrap" class="hidden space-y-1.5">
+        <div class="flex justify-between text-[11px] text-gray-400">
+          <span id="build-progress-label">Подготовка...</span>
+          <span id="build-progress-pct" class="font-mono text-emerald-400">0%</span>
+        </div>
+        <div class="w-full h-2 bg-surface-950 rounded-full overflow-hidden border border-surface-800">
+          <div id="build-progress-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
       <!-- Сворачиваемый лог сборки -->
       <details id="log-details" class="bg-surface-950 border border-surface-800 rounded-xl">
         <summary class="px-3.5 py-2.5 text-xs font-medium text-gray-400 cursor-pointer select-none flex items-center justify-between">
@@ -438,6 +449,17 @@ English: The quick brown fox jumps 0123456789
 
     function clearLog() {
       document.getElementById('build-log').textContent = 'Начало сборки...';
+    }
+
+    function setBuildProgress(pct, label) {
+      const wrap = document.getElementById('build-progress-wrap');
+      const bar = document.getElementById('build-progress-bar');
+      const pctEl = document.getElementById('build-progress-pct');
+      const labelEl = document.getElementById('build-progress-label');
+      wrap.classList.remove('hidden');
+      bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      pctEl.textContent = `${Math.round(pct)}%`;
+      if (label) labelEl.textContent = label;
     }
 
     // =========================================================================
@@ -902,6 +924,7 @@ English: The quick brown fox jumps 0123456789
       btnText.textContent = 'Сборка шрифта... (может занять 20–40 сек)';
       logStatus.textContent = 'В процессе...';
       clearLog();
+      setBuildProgress(10, 'Передача файлов в движок...');
 
       // Даём браузеру отрисовать состояние загрузки
       await new Promise(r => setTimeout(r, 60));
@@ -915,8 +938,7 @@ English: The quick brown fox jumps 0123456789
           state.pyodide.FS.writeFile(path, f.buffer);
           fontPaths[f.id] = path;
         }
-
-        // 2. Собираем конфигурацию
+        setBuildProgress(25, 'Анализ и перенос глифов...');
         const perBlockColor = document.getElementById('per-block-color-toggle').checked;
         let colorConfig = { mode: state.colorMode };
         if (state.colorMode === 'custom') {
@@ -952,17 +974,15 @@ English: The quick brown fox jumps 0123456789
           output_name: (document.getElementById('output-font-name').value.trim() || 'MyCustomFont'),
           scale: parseFloat(document.getElementById('tune-scale').value) || 1.0,
           y_offset: parseInt(document.getElementById('tune-yoffset').value, 10) || 0,
-          align_metrics: document.getElementById('tune-align-metrics').checked,
-          color: colorConfig,
-        };
-
-        // Пробрасываем логгер в Python
+        // Пробрасываем логгер и прогресс в Python
         window.__pyLog = (msg) => appendLog(msg);
+        window.__pyProgress = (pct, label) => setBuildProgress(pct, label);
 
         state.pyodide.globals.set('CONFIG_JSON', JSON.stringify(config));
         const outPath = await state.pyodide.runPythonAsync(`run_merge(CONFIG_JSON)`);
 
         // 3. Читаем итоговый файл из виртуальной ФС
+        setBuildProgress(95, 'Подготовка предпросмотра...');
         const outBytes = state.pyodide.FS.readFile(outPath);
         state.resultBytes = new Uint8Array(outBytes);
         const safeFileName = config.output_name.replace(/[^\w\-А-Яа-яЁё ]+/g, '').trim().replace(/\s+/g, '_') || 'CustomFont';
@@ -976,11 +996,13 @@ English: The quick brown fox jumps 0123456789
 
         // 4. Загружаем результат в живой предпросмотр
         await showResultPreview(state.resultBytes, state.resultFileName);
+        setBuildProgress(100, 'Сборка завершена!');
         logStatus.textContent = 'Готово';
         showToast('Шрифт успешно собран!', 'success');
       } catch (err) {
         console.error(err);
         appendLog('ОШИБКА: ' + err.message);
+        setBuildProgress(0, 'Ошибка сборки');
         logStatus.textContent = 'Ошибка';
         document.getElementById('log-details').open = true;
         showToast('Ошибка при сборке шрифта. Подробности в логе.', 'error');
@@ -1059,7 +1081,7 @@ import js
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
-from fontTools.pens.recordingPen import DecomposingRecordingPen
+from fontTools.pens.basePen import DecomposingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -1067,6 +1089,10 @@ from fontTools.colorLib.builder import buildCOLR, buildCPAL
 
 def log(msg):
     js.window.__pyLog(str(msg))
+
+def set_progress(pct, label):
+    if hasattr(js.window, '__pyProgress'):
+        js.window.__pyProgress(pct, str(label))
 
 def hex_to_rgba(hex_str):
     h = hex_str.lstrip('#')
@@ -1109,7 +1135,7 @@ def get_block_for_cp(cp, custom_set):
     # Латиница + диакритика (включая французские é, è, ê, ç, œ)
     if (0x0041 <= cp <= 0x005A) or (0x0061 <= cp <= 0x007A) or (0x00C0 <= cp <= 0x024F) or (0x1E00 <= cp <= 0x1EFF):
         return 'latin'
-    # Знаки препинания, типографика, валюты, стрелки, мат. знаки
+    # Знаки препинания, пробелы, типографика, валюты, стрелки, мат. знаки
     if (
         (0x0020 <= cp <= 0x002F) or
         (0x003A <= cp <= 0x0040) or
@@ -1131,8 +1157,8 @@ def get_cbdt_glyphs(font):
     return cbdt_set
 
 def ensure_truetype_tables(font):
-    """Гарантирует наличие glyf/loca и корректных maxp/head/post для TrueType-контейнера."""
-    glyph_order = font.getGlyphOrder()
+    """Гарантирует наличие glyf/loca и корректных maxp v1.0 / head / post для TrueType-контейнера."""
+    glyph_order = list(font.getGlyphOrder())
 
     if 'CFF ' in font or 'CFF2' in font:
         log('Конвертация базового OTF (CFF) в TrueType (glyf)...')
@@ -1140,21 +1166,19 @@ def ensure_truetype_tables(font):
         glyf_table = newTable('glyf')
         glyf_table.glyphs = {}
         for gname in glyph_order:
-            rec = DecomposingRecordingPen(glyph_set)
-            try:
-                glyph_set[gname].draw(rec)
-            except Exception:
-                pass
             tt_pen = TTGlyphPen(None)
             cu2qu = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True)
-            rec.replay(cu2qu)
+            d_pen = DecomposingPen(glyph_set, cu2qu)
+            try:
+                glyph_set[gname].draw(d_pen)
+            except Exception:
+                pass
             glyf_table.glyphs[gname] = tt_pen.glyph()
         font['glyf'] = glyf_table
         font['loca'] = newTable('loca')
-        if 'CFF ' in font:
-            del font['CFF ']
-        if 'CFF2' in font:
-            del font['CFF2']
+        for tag in ('CFF ', 'CFF2', 'VORG'):
+            if tag in font:
+                del font[tag]
         font.sfntVersion = '\\x00\\x01\\x00\\x00'
     elif 'glyf' not in font:
         log('Создание таблиц glyf и loca в эмодзи-контейнере...')
@@ -1162,12 +1186,17 @@ def ensure_truetype_tables(font):
         glyf_table.glyphs = {gname: Glyph() for gname in glyph_order}
         font['glyf'] = glyf_table
         font['loca'] = newTable('loca')
+        font.sfntVersion = '\\x00\\x01\\x00\\x00'
 
-    # Обновляем maxp до версии 1.0
+    # Обновляем maxp до версии 1.0 со всеми обязательными полями
     maxp = font['maxp']
     maxp.tableVersion = 0x00010000
     maxp.numGlyphs = len(glyph_order)
     for attr, val in [
+        ('maxPoints', 0),
+        ('maxContours', 0),
+        ('maxCompositePoints', 0),
+        ('maxCompositeContours', 0),
         ('maxZones', 2),
         ('maxTwilightPoints', 0),
         ('maxStorage', 0),
@@ -1182,39 +1211,51 @@ def ensure_truetype_tables(font):
             setattr(maxp, attr, val)
 
     font['head'].indexToLocFormat = 1
-    if 'post' in font:
-        font['post'].formatType = 2.0
-        font['post'].extraNames = []
-        font['post'].mapping = {}
 
-def update_cmap_tables(font, cp_to_gname):
-    if 'cmap' not in font:
-        font['cmap'] = newTable('cmap')
-        font['cmap'].tableVersion = 0
-        font['cmap'].tables = []
+def rebuild_cmap_tables(font, full_cmap):
+    """Пересобирает Unicode-подтаблицы cmap (Format 4 для BMP и Format 12 для всех кодовых точек)."""
+    bmp_cmap = {cp: g for cp, g in full_cmap.items() if cp <= 0xFFFF}
+    needs_f12 = any(cp > 0xFFFF for cp in full_cmap.keys())
 
-    needs_format12 = any(cp > 0xFFFF for cp in cp_to_gname.keys())
-    has_format12 = any(t.format == 12 for t in font['cmap'].tables)
+    new_tables = []
 
-    if needs_format12 and not has_format12:
+    # Format 4 (Windows Unicode BMP)
+    st4 = CmapSubtable.newSubtable(4)
+    st4.platformID = 3
+    st4.platEncID = 1
+    st4.language = 0
+    st4.cmap = dict(bmp_cmap)
+    new_tables.append(st4)
+
+    # Format 4 (Unicode platform)
+    st4_u = CmapSubtable.newSubtable(4)
+    st4_u.platformID = 0
+    st4_u.platEncID = 3
+    st4_u.language = 0
+    st4_u.cmap = dict(bmp_cmap)
+    new_tables.append(st4_u)
+
+    if needs_f12:
+        # Format 12 (Windows Unicode Full)
         st12 = CmapSubtable.newSubtable(12)
         st12.platformID = 3
         st12.platEncID = 10
         st12.language = 0
-        st12.cmap = dict(font.getBestCmap() or {})
-        font['cmap'].tables.append(st12)
+        st12.cmap = dict(full_cmap)
+        new_tables.append(st12)
 
-    for table in font['cmap'].tables:
-        is_unicode = (table.platformID == 0) or (table.platformID == 3 and table.platEncID in (1, 10))
-        if not is_unicode:
-            continue
-        if table.format == 4:
-            for cp, gname in cp_to_gname.items():
-                if cp <= 0xFFFF:
-                    table.cmap[cp] = gname
-        elif table.format == 12:
-            for cp, gname in cp_to_gname.items():
-                table.cmap[cp] = gname
+        # Format 12 (Unicode Full)
+        st12_u = CmapSubtable.newSubtable(12)
+        st12_u.platformID = 0
+        st12_u.platEncID = 4
+        st12_u.language = 0
+        st12_u.cmap = dict(full_cmap)
+        new_tables.append(st12_u)
+
+    cmap_table = newTable('cmap')
+    cmap_table.tableVersion = 0
+    cmap_table.tables = new_tables
+    font['cmap'] = cmap_table
 
 def update_name_table(font, output_name):
     if 'name' not in font:
@@ -1222,7 +1263,6 @@ def update_name_table(font, output_name):
     ps_name = re.sub(r'[^A-Za-z0-9\\-]', '', output_name.replace(' ', '-')) or 'CustomFont'
     name_table = font['name']
     for nid, val in [(1, output_name), (4, output_name), (6, ps_name), (16, output_name)]:
-        # Обновляем для Windows Unicode BMP и Mac
         name_table.setName(val, nid, 3, 1, 0x0409)
         name_table.setName(val, nid, 1, 0, 0)
 
@@ -1238,7 +1278,7 @@ def run_merge(config_json):
     output_name = cfg.get('output_name', 'MyCustomFont')
     color_cfg = cfg.get('color', {'mode': 'none'})
 
-    # Определяем, какие шрифты вообще задействованы
+    # Определяем задействованные шрифты
     used_ids = {base_id}
     for d_id in donors.values():
         if d_id:
@@ -1249,7 +1289,9 @@ def run_merge(config_json):
         log(f'Открытие шрифта {fid}...')
         loaded_fonts[fid] = TTFont(font_paths[fid])
 
-    # Проверяем, есть ли CBDT/CBLC эмодзи в выбранной сборке
+    set_progress(35, 'Выбор контейнера и подготовка таблиц...')
+
+    # Если у донора эмодзи есть CBDT/CBLC, используем его как контейнер
     emoji_donor_id = donors.get('emoji') or base_id
     emoji_container_id = None
     if 'CBDT' in loaded_fonts[emoji_donor_id] and 'CBLC' in loaded_fonts[emoji_donor_id]:
@@ -1263,18 +1305,22 @@ def run_merge(config_json):
         target_id = base_id
         target_font = loaded_fonts[target_id]
 
-    # Если смешиваются OTF и TTF или добавляется COLR или есть CBDT — приводим контейнер к TrueType
     has_mixed_formats = len(used_ids) > 1
     wants_colr = color_cfg.get('mode') in ('custom', 'donor')
     if emoji_container_id or has_mixed_formats or wants_colr:
         ensure_truetype_tables(target_font)
 
     target_upm = target_font['head'].unitsPerEm
-    target_cmap = dict(target_font.getBestCmap() or {})
+    target_best_cmap = dict(target_font.getBestCmap() or {})
+    target_cmap_map = dict(target_best_cmap)
     cbdt_glyphs = get_cbdt_glyphs(target_font)
+
     glyph_order = list(target_font.getGlyphOrder())
+    glyph_set_names = set(glyph_order)
     glyf_table = target_font['glyf']
-    hmtx_table = target_font['hmtx']
+    hmtx_metrics = target_font['hmtx'].metrics
+    has_vmtx = 'vmtx' in target_font
+    vmtx_metrics = target_font['vmtx'].metrics if has_vmtx else None
 
     # Выравнивание межстрочных метрик по текстовому базовому шрифту
     text_base_font = loaded_fonts[base_id]
@@ -1290,22 +1336,19 @@ def run_merge(config_json):
             target_font['OS/2'].sTypoDescender = int(round(text_base_font['OS/2'].sTypoDescender * m_scale))
             target_font['OS/2'].sTypoLineGap = int(round(text_base_font['OS/2'].sTypoLineGap * m_scale))
             target_font['OS/2'].usWinAscent = max(0, int(round(text_base_font['OS/2'].usWinAscent * m_scale)))
-            target_font['OS/2'].usWinDescent = max(0, int(round(text_base_font['OS/2'].usWinDescent * m_scale)))
+            target_font['OS/2'].usWinDescent = max(0, abs(int(round(text_base_font['OS/2'].usWinDescent * m_scale))))
 
-    # Формируем карту переноса: codepoint -> (donor_id, block_name)
+    # Формируем план переноса: codepoint -> (donor_id, block_name)
     transfer_plan = {}
 
-    # 1) Если контейнер — эмодзи-шрифт, а база — другой шрифт, переносим все текстовые символы базы
     if target_id != base_id:
         base_cmap = text_base_font.getBestCmap() or {}
         for cp in base_cmap.keys():
             blk = get_block_for_cp(cp, custom_set)
-            # Не перезаписываем существующие эмодзи-битмапы случайными символами из базы
-            if cp in target_cmap and target_cmap[cp] in cbdt_glyphs:
+            if cp in target_best_cmap and target_best_cmap[cp] in cbdt_glyphs:
                 continue
             transfer_plan[cp] = (base_id, blk)
 
-    # 2) Применяем явные доноры по блокам
     for blk_name in ['cyrillic', 'latin', 'digits', 'punct', 'custom']:
         d_id = donors.get(blk_name)
         if not d_id or d_id == target_id:
@@ -1316,8 +1359,8 @@ def run_merge(config_json):
                 transfer_plan[cp] = (d_id, blk_name)
 
     log(f'Запланирован перенос {len(transfer_plan)} символов...')
+    set_progress(45, f'Перенос {len(transfer_plan)} глифов...')
 
-    # Кэш glyphSet и метаданных доноров
     donor_cache = {}
     for fid, fobj in loaded_fonts.items():
         donor_cache[fid] = {
@@ -1325,74 +1368,70 @@ def run_merge(config_json):
             'cmap': fobj.getBestCmap() or {},
             'upm': float(fobj['head'].unitsPerEm),
             'is_cff': ('CFF ' in fobj or 'CFF2' in fobj),
-            'hmtx': fobj['hmtx'],
+            'hmtx_metrics': fobj['hmtx'].metrics,
         }
 
-    new_cmap_entries = {}
-    glyph_block_map = {}  # gname -> block_name (для поблочной раскраски COLR)
-    existing_gnames_set = set(glyph_order)
+    glyph_block_map = {}
     transferred_count = 0
 
     for cp, (d_id, blk_name) in transfer_plan.items():
         d_info = donor_cache[d_id]
         src_gname = d_info['cmap'].get(cp)
-        if not src_gname:
+        if not src_gname or src_gname not in d_info['glyphset']:
             continue
 
         scale = (target_upm / d_info['upm']) * user_scale
 
-        # Извлекаем и трансформируем контур
-        rec = DecomposingRecordingPen(d_info['glyphset'])
+        # Извлекаем и трансформируем контур через DecomposingPen
+        tt_pen = TTGlyphPen(None)
+        q_pen = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True) if d_info['is_cff'] else tt_pen
+        t_pen = TransformPen(q_pen, (scale, 0, 0, scale, 0, y_offset))
+        d_pen = DecomposingPen(d_info['glyphset'], t_pen)
         try:
-            d_info['glyphset'][src_gname].draw(rec)
+            d_info['glyphset'][src_gname].draw(d_pen)
         except Exception:
             continue
 
-        tt_pen = TTGlyphPen(None)
-        if d_info['is_cff']:
-            cu2qu = Cu2QuPen(tt_pen, max_err=1.0, reverse_direction=True)
-            t_pen = TransformPen(cu2qu, (scale, 0, 0, scale, 0, y_offset))
-        else:
-            t_pen = TransformPen(tt_pen, (scale, 0, 0, scale, 0, y_offset))
-
-        rec.replay(t_pen)
         new_glyph = tt_pen.glyph()
 
-        # Вычисляем ширину и LSB
-        adv_w, lsb = d_info['hmtx'][src_gname]
-        new_adv = max(0, int(round(adv_w * scale)))
+        # Горизонтальные метрики с безопасным ограничением диапазона
+        adv_w, lsb = d_info['hmtx_metrics'].get(src_gname, (int(d_info['upm'] * 0.5), 0))
+        new_adv = max(0, min(65535, int(round(adv_w * scale))))
         if new_glyph.numberOfContours != 0:
             new_glyph.recalcBounds(glyf_table)
-            new_lsb = int(new_glyph.xMin)
+            new_lsb = max(-32768, min(32767, int(new_glyph.xMin)))
         else:
-            new_lsb = int(round(lsb * scale))
+            new_lsb = max(-32768, min(32767, int(round(lsb * scale))))
 
-        # Решаем: заменить на месте или добавить в конец glyphOrder
-        existing_gname = target_cmap.get(cp)
-        if existing_gname and (existing_gname not in cbdt_glyphs):
-            dst_gname = existing_gname
+        # Выбор имени глифа: переиспользуем на месте (сохраняет GSUB keycap-лигатуры) или добавляем новый
+        existing_gname = target_best_cmap.get(cp)
+        if existing_gname and (existing_gname in glyph_set_names) and (existing_gname not in cbdt_glyphs) and (existing_gname != '.notdef'):
+            dest_gname = existing_gname
         else:
-            dst_gname = f'u{cp:04X}_m'
+            dest_gname = f'm_{cp:04X}'
             idx = 1
-            while dst_gname in existing_gnames_set:
-                dst_gname = f'u{cp:04X}_m{idx}'
+            while dest_gname in glyph_set_names:
+                dest_gname = f'm_{cp:04X}_{idx}'
                 idx += 1
-            glyph_order.append(dst_gname)
-            existing_gnames_set.add(dst_gname)
-            new_cmap_entries[cp] = dst_gname
+            glyph_order.append(dest_gname)
+            glyph_set_names.add(dest_gname)
 
-        glyf_table.glyphs[dst_gname] = new_glyph
-        hmtx_table[dst_gname] = (new_adv, new_lsb)
-        glyph_block_map[dst_gname] = blk_name
+        # Записываем сразу во все таблицы (glyf, hmtx, vmtx)
+        glyf_table.glyphs[dest_gname] = new_glyph
+        hmtx_metrics[dest_gname] = (new_adv, new_lsb)
+        if has_vmtx:
+            vmtx_metrics[dest_gname] = (int(target_upm), 0)
+
+        target_cmap_map[cp] = dest_gname
+        if new_glyph.numberOfContours != 0:
+            glyph_block_map[dest_gname] = blk_name
         transferred_count += 1
 
-    # Применяем обновлённый glyphOrder и cmap
-    target_font.setGlyphOrder(glyph_order)
-    target_font['maxp'].numGlyphs = len(glyph_order)
-    if new_cmap_entries:
-        update_cmap_tables(target_font, new_cmap_entries)
-
     log(f'Успешно перенесено глифов: {transferred_count}. Всего глифов в шрифте: {len(glyph_order)}.')
+    set_progress(70, 'Обновление cmap и цвета...')
+
+    # Пересобираем cmap (Format 4 + Format 12)
+    rebuild_cmap_tables(target_font, target_cmap_map)
 
     # Обработка цвета (COLR v0 / CPAL v0)
     c_mode = color_cfg.get('mode', 'none')
@@ -1414,11 +1453,10 @@ def run_merge(config_json):
             return color_to_idx[h]
 
         per_block = bool(color_cfg.get('per_block', False))
-        final_cmap = target_font.getBestCmap() or {}
         color_glyphs = {}
 
-        for cp, gname in final_cmap.items():
-            if gname in cbdt_glyphs:
+        for cp, gname in target_cmap_map.items():
+            if gname in cbdt_glyphs or gname not in glyph_set_names:
                 continue
             g = glyf_table.glyphs.get(gname)
             if not g or g.numberOfContours == 0:
@@ -1438,15 +1476,45 @@ def run_merge(config_json):
             target_font['COLR'] = buildCOLR(color_glyphs, version=0)
             log(f'Раскрашено векторных глифов: {len(color_glyphs)}, цветов в палитре: {len(palette)}.')
 
-    # Обновляем название шрифта
+    # =========================================================================
+    # ОБЯЗАТЕЛЬНАЯ ФИНАЛЬНАЯ ПРОВЕРКА ЦЕЛОСТНОСТИ ПЕРЕД СОХРАНЕНИЕМ
+    # =========================================================================
+    set_progress(82, 'Проверка целостности таблиц...')
+    target_font.setGlyphOrder(glyph_order)
+    target_font['maxp'].numGlyphs = len(glyph_order)
+
+    default_adv = int(target_upm * 0.5)
+    for g in glyph_order:
+        if g not in glyf_table.glyphs:
+            glyf_table.glyphs[g] = Glyph()
+        if g not in hmtx_metrics:
+            hmtx_metrics[g] = (default_adv, 0)
+        else:
+            w, lsb = hmtx_metrics[g]
+            hmtx_metrics[g] = (max(0, min(65535, int(w))), max(-32768, min(32767, int(lsb))))
+        if has_vmtx and g not in vmtx_metrics:
+            vmtx_metrics[g] = (int(target_upm), 0)
+
+    if 'post' in target_font and target_font['post'].formatType == 2.0:
+        target_font['post'].extraNames = []
+        target_font['post'].mapping = {}
+
+    if 'OS/2' in target_font and target_cmap_map:
+        all_cps = list(target_cmap_map.keys())
+        target_font['OS/2'].usFirstCharIndex = max(0, min(0xFFFF, min(all_cps)))
+        target_font['OS/2'].usLastCharIndex = max(0, min(0xFFFF, max(all_cps)))
+
+    if 'DSIG' in target_font:
+        del target_font['DSIG']
+
     update_name_table(target_font, output_name)
 
     out_path = '/tmp/output_merged.ttf'
+    set_progress(90, 'Компиляция и сохранение .TTF...')
     log('Компиляция и сохранение итогового .TTF...')
     target_font.save(out_path)
-    log('Сборка завершена!')
+    log('Сборка завершена успешно!')
 
-    # Закрываем открытые шрифты для освобождения памяти
     for fobj in loaded_fonts.values():
         try:
             fobj.close()
